@@ -2094,44 +2094,47 @@ public class ModuleMain extends XposedModule {
                                 + ordinals[i] + ", icon=" + lookIcon + ", nameIcon="
                                 + lookNameIcon + ")");
                     }
-                    if (values.length > 231 && stockFields[1] != null) {
+                    if (values.length > 231) {
                         // The Looks panel inserts an unknown item at position 1, so add the
                         // Negative first and Positive last to display "POS, NEG".
                         for (int si = 0; si < 2; si++) {
                             Object src = stockItems[si];
-                            if (src == null) {
-                                continue;
-                            }
                             try {
-                                int stockTitle = stockFields[1].getInt(src);
-                                int stockIcon = stockFields[2].getInt(src);
+                                int stockTitle;
+                                int stockIcon;
                                 // 3 = FLM POS, 4 = FLM NEG in stripLabel; the M10R look
                                 // card moved to id 5 so the three labels stay distinct.
                                 int stockNameIcon = STRIP_ICON_BASE | (3 + si);
                                 java.util.ArrayList<Integer> effects =
                                         new java.util.ArrayList<>();
-                                Object sampleValue = stockFields[4].get(src);
-                                if (sampleValue instanceof java.util.List<?> sampleList) {
-                                    for (Object sample : sampleList) {
-                                        if (sample instanceof Integer id) {
-                                            effects.add(id);
+                                if (src != null && stockFields[1] != null) {
+                                    stockTitle = stockFields[1].getInt(src);
+                                    stockIcon = stockFields[2].getInt(src);
+                                    Object sampleValue = stockFields[4].get(src);
+                                    if (sampleValue instanceof java.util.List<?> sampleList) {
+                                        for (Object sample : sampleList) {
+                                            if (sample instanceof Integer id) {
+                                                effects.add(id);
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    stockTitle = LOOK_TEXT_BASE | (4 + si);
+                                    stockIcon = foIcon;
+                                    Object baseSamples = samples.get(baseCfg);
+                                    if (baseSamples instanceof java.util.ArrayList<?> sampleList) {
+                                        for (Object sample : sampleList) {
+                                            if (sample instanceof Integer id) {
+                                                effects.add(id);
+                                            }
                                         }
                                     }
                                 }
                                 java.util.ArrayList<Integer> effectLabels =
                                         new java.util.ArrayList<>();
-                                Object labelValue = stockFields[5].get(src);
-                                if (labelValue instanceof java.util.List<?> labelList) {
-                                    for (Object label : labelList) {
-                                        if (label instanceof Integer id) {
-                                            effectLabels.add(id);
-                                        }
-                                    }
-                                }
                                 if (effects.isEmpty()) {
                                     effects.add(stockIcon);
                                 }
-                                effectLabels.clear();
                                 effectLabels.add(stockNameIcon);
                                 int stockOrder = si == 0 ? 18 : 17;
                                 Object cfg = makeConfig.newInstance(stockOrder, -1, -1,
@@ -2380,16 +2383,26 @@ public class ModuleMain extends XposedModule {
                 if ((id & 0xFFFF0000) != LOOK_TEXT_BASE) {
                     return chain.proceed();
                 }
-                return (id & 0xFFFF) == 1 ? "ESTL\nM3"
-                        : (id & 0xFFFF) == 3 ? "ESTL\nM10R" : "ESTL\nM9";
+                return switch (id & 0xFFFF) {
+                    case 1 -> "ESTL\nM3";
+                    case 3 -> "ESTL\nM10R";
+                    case 4 -> "FLM\nPOS";
+                    case 5 -> "FLM\nNEG";
+                    default -> "ESTL\nM9";
+                };
             });
             hook(Resources.class.getDeclaredMethod("getString", int.class)).intercept(chain -> {
                 int id = (Integer) chain.getArg(0);
                 if ((id & 0xFFFF0000) != LOOK_TEXT_BASE) {
                     return chain.proceed();
                 }
-                return (id & 0xFFFF) == 1 ? "ESTL\nM3"
-                        : (id & 0xFFFF) == 3 ? "ESTL\nM10R" : "ESTL\nM9";
+                return switch (id & 0xFFFF) {
+                    case 1 -> "ESTL\nM3";
+                    case 3 -> "ESTL\nM10R";
+                    case 4 -> "FLM\nPOS";
+                    case 5 -> "FLM\nNEG";
+                    default -> "ESTL\nM9";
+                };
             });
             lookTextHooked = true;
         } catch (Throwable t) {
