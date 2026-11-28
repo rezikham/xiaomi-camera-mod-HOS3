@@ -167,6 +167,7 @@ public class ModuleMain extends XposedModule {
     private volatile boolean menuExpandHooked;
     private volatile boolean apkVersionCheckHooked;
     private volatile boolean cvTypeSupportHooked;
+    private volatile boolean portraitZoomHooked;
     // -1 = not read yet, 0 = off, 1 = on. Read once per Camera process.
     private volatile int originalPortraitState = -1;
     // LUT files staged to /data/vendor/camera/ on first M3/M9 selection.
@@ -232,6 +233,7 @@ public class ModuleMain extends XposedModule {
         installMenuExpandHook(loader);
         installApkVersionCheckHook(loader);
         installCvTypeSupportHook(loader);
+        installPortraitZoomHook(loader);
         if (!problems.isEmpty() && stage.equals("onPackageLoaded")) {
             // onPackageReady tries once more; report only what is still wrong after it
             problems.clear();
@@ -3014,6 +3016,33 @@ public class ModuleMain extends XposedModule {
             // Only present in Camera 6.7 builds with this obfuscation
         } catch (Throwable t) {
             log(Log.WARN, TAG, "could not hook CvType support: " + t);
+        }
+    }
+
+    // Xiaomi 12S Ultra (thor) Dual Bokeh HAL (cameraId 4: cam0 + cam2) fails
+    // UpdateMasterIndexForBokeh() on frame 0 when deviceBasedZoomRatio > 1.0.
+    private void installPortraitZoomHook(ClassLoader loader) {
+        if (portraitZoomHooked || !"thor".equalsIgnoreCase(android.os.Build.DEVICE)) {
+            return;
+        }
+        try {
+            Class<?> portraitZoom = loader.loadClass("l9.z");
+            Method kh = portraitZoom.getDeclaredMethod("Kh", float.class);
+            if (kh.getReturnType() != float.class) {
+                return;
+            }
+            hook(kh).intercept(chain -> {
+                Object res = chain.proceed();
+                if (res instanceof Float f && f > 1.0f) {
+                    return 1.0f;
+                }
+                return res;
+            });
+            portraitZoomHooked = true;
+            log(Log.INFO, TAG, "hooked l9.z.Kh (thor Portrait zoom clamp -> 1.0)");
+        } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "could not hook l9.z.Kh: " + t);
         }
     }
 
