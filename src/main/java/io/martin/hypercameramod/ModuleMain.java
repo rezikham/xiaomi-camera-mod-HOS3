@@ -165,6 +165,7 @@ public class ModuleMain extends XposedModule {
     private volatile boolean galleryHooked;
     private volatile boolean mediaEditorHooked;
     private volatile boolean menuExpandHooked;
+    private volatile boolean apkVersionCheckHooked;
     // -1 = not read yet, 0 = off, 1 = on. Read once per Camera process.
     private volatile int originalPortraitState = -1;
     // LUT files staged to /data/vendor/camera/ on first M3/M9 selection.
@@ -228,6 +229,7 @@ public class ModuleMain extends XposedModule {
         installLeicaLooksEntries(loader);
         installFilterStripEntries(loader);
         installMenuExpandHook(loader);
+        installApkVersionCheckHook(loader);
         if (!problems.isEmpty() && stage.equals("onPackageLoaded")) {
             // onPackageReady tries once more; report only what is still wrong after it
             problems.clear();
@@ -2954,6 +2956,27 @@ public class ModuleMain extends XposedModule {
                 log(Log.WARN, TAG, "colour style layout " + profile.name()
                         + " does not match: " + t);
             }
+        }
+    }
+
+    private void installApkVersionCheckHook(ClassLoader loader) {
+        if (apkVersionCheckHooked) {
+            return;
+        }
+        try {
+            Class<?> compat = loader.loadClass("Te.c");
+            Method isMismatch = compat.getDeclaredMethod("L");
+            if (!java.lang.reflect.Modifier.isStatic(isMismatch.getModifiers())
+                    || isMismatch.getReturnType() != boolean.class) {
+                return;
+            }
+            hook(isMismatch).intercept(chain -> false);
+            apkVersionCheckHooked = true;
+            log(Log.INFO, TAG, "hooked Te.c.L (APK/device version check bypass)");
+        } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            // Only present in Camera 6.7 builds with this obfuscation
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "could not hook Te.c.L: " + t);
         }
     }
 
