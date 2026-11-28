@@ -166,6 +166,7 @@ public class ModuleMain extends XposedModule {
     private volatile boolean mediaEditorHooked;
     private volatile boolean menuExpandHooked;
     private volatile boolean apkVersionCheckHooked;
+    private volatile boolean cvTypeSupportHooked;
     // -1 = not read yet, 0 = off, 1 = on. Read once per Camera process.
     private volatile int originalPortraitState = -1;
     // LUT files staged to /data/vendor/camera/ on first M3/M9 selection.
@@ -230,6 +231,7 @@ public class ModuleMain extends XposedModule {
         installFilterStripEntries(loader);
         installMenuExpandHook(loader);
         installApkVersionCheckHook(loader);
+        installCvTypeSupportHook(loader);
         if (!problems.isEmpty() && stage.equals("onPackageLoaded")) {
             // onPackageReady tries once more; report only what is still wrong after it
             problems.clear();
@@ -2990,6 +2992,28 @@ public class ModuleMain extends XposedModule {
             // Only present in Camera 6.7 builds with this obfuscation
         } catch (Throwable t) {
             log(Log.WARN, TAG, "could not hook Te.c.L: " + t);
+        }
+    }
+
+    private void installCvTypeSupportHook(ClassLoader loader) {
+        if (cvTypeSupportHooked) {
+            return;
+        }
+        try {
+            Class<?> compat = loader.loadClass("Te.c");
+            Field featureField = compat.getDeclaredField("e");
+            Class<?> featureBase = featureField.getType();
+            Method t4 = featureBase.getDeclaredMethod("t4");
+            if (t4.getReturnType() != boolean.class) {
+                return;
+            }
+            hook(t4).intercept(chain -> true);
+            cvTypeSupportHooked = true;
+            log(Log.INFO, TAG, "hooked " + featureBase.getName() + ".t4 (Leica CvType support)");
+        } catch (ClassNotFoundException | NoSuchFieldException | NoSuchMethodException ignored) {
+            // Only present in Camera 6.7 builds with this obfuscation
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "could not hook CvType support: " + t);
         }
     }
 
