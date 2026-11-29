@@ -21,7 +21,7 @@ Package: `io.rezikham.hypercameramod`
 
 ## Requirements
 
-- Xiaomi phone on HyperOS 3 or HyperOS 4 with Xiaomi Camera 6.4–6.8. Feature coverage depends on the camera version (see below).
+- Xiaomi phone on HyperOS 3 or HyperOS 4 with Xiaomi Camera 6.1, 6.4–6.8. Feature coverage depends on the camera version (see below).
 - Root with Magisk, KernelSU or APatch. Only the settings app's **Force Stop Camera** button needs it.
 - LSPosed or Vector with libxposed API 101/102. The settings-to-camera bridge needs API 102; on API 101 the toggles do not reach Camera, but the hooks and the system-property fallbacks still work.
 - Module scope: **Camera** only (`com.android.camera`).
@@ -33,7 +33,7 @@ Package: `io.rezikham.hypercameramod`
 | Xiaomi 14 Ultra | `24031PN0DC` / aurora | HyperOS `3.0.304.0.WNAMIXM` (Android 16) | `6.7.000280.0` | Original Portrait toggle (software), film filters, HAL module experimental |
 | Xiaomi 13 Ultra | `2304FPN6DC` / ishtar | HyperOS `3.0.308.0.WMACNXM` (Android 16) | `6.7.000280.0` | Leica Looks (M3/M9/M10R, POS/NEG), film filters, Moment App post-capture + tap-to-focus, Portrait, Original Photo (with `hcm-ishtar-original` HAL fix) |
 | Xiaomi 14 Pro Ti | `23116PN5BC` / shennong | HyperOS `3.0.310.0.WNBCNXM` (Android 16) | `6.4.000430.0`, `6.7.000280.0` | `6.4`: film filters; `6.7`: Photo (`ORIG`/`VIBR`), Palette, Leica Looks, Film filters, Moment App (`M3`/`M9`/`M10R`) + tap-to-focus, Portrait (`ORIG`), swipe-down Aperture (`F1.42–F4.0`) |
-| Xiaomi 12S Ultra | `2203121C` / thor | HyperOS `3.0.6.0.VLACNXM` (Android 15) | `6.1.000610.0`, `6.7.000280.0` | `6.1`: stock works without crash (no 6.1 profile); `6.7` (with `Te.c.L()` compat bypass): Photo, Palette/Parameters, Leica Looks, Film filters, Moment App (`M3`/`M9`/`M10R`) |
+| Xiaomi 12S Ultra | `2203121C` / thor | HyperOS `3.0.6.0.VLACNXM` (Android 15) | `6.1.000610.0`, `6.7.000280.0` | `6.1`: film filters (`600F`–`KG200`, `KP160` renamed from `Monsoon`) + `M3`/`M9`/`M10R` in FILTER strip; `6.7` (with `Te.c.L()` compat bypass): Photo, Palette/Parameters, Leica Looks, Film filters, Moment App (`M3`/`M9`/`M10R`), Portrait (`0.6x`/`1x`/`2x`, `shotType 6` dual-bokeh, face/eye overlay) |
 | Xiaomi 18 Pro Max | `M154FF` / madrid | HyperOS `4.0.29.0.XEOCNXM` (Android 17) | `6.8.002230.0` | film filters (static, needs a device log); Legend/M10R native |
 
 The 17 Ultra results below come from the upstream project (HyperOS 4, Camera 6.7); this fork has not re-tested that phone.
@@ -46,6 +46,7 @@ The 18 Pro Max HAL analysis — provider/device versions, Legend/M10R processing
 | ------ | -------- |
 | 6.7 | All module features. |
 | 6.4 | Film filters only. The build has no style lists or mode order to hook, so the Original colour/portrait, Leica Essential (M3/M9) and CMOS (M10R) toggles have no effect. |
+| 6.1 | Film filters (including renaming matching stock entries such as `Monsoon` → `KP160`) and `M3`/`M9`/`M10R` in the standard FILTER strip. |
 | 6.8 | Film filters, experimental. The layout was derived statically from the APK and still needs device verification; if a film is missing, pull a log (see [Logs](#logs)). On the 18 Pro Max the Leica Essential styles (M3/M9) and CMOS (M10R) are native in Camera 6.8, so the module does not inject them there. |
 
 **Palette and Parameters on 6.4.** The module turns that panel on by raising `camera.feature.styleVersion` to 2. Camera 6.4 does not read that property, so the hook has no effect on a 6.4 build; the panel is only there if the 6.4 camera shows it by itself. On 6.4 the module's support is limited to the film filters.
@@ -79,6 +80,13 @@ These are firmware limitations for native processing. The module provides **soft
 - **Essential Moment tap-to-focus:** Camera 6.7 sets `com.xiaomi.sessionparams.bokehRole` (`0x819d0004`) on repeating requests in mode `256` but omits it from one-shot AF triggers, forcing Camera3 stream reconfiguration on every tap; HyperCameraMod strips `bokehRole` in Essential Moment so touch AF locks normally.
 - **Swipe-down menu Aperture toggle:** Camera `6.7.000280.0` throws a `TopConfigItem` `NullPointerException` in `F9.f.f(View)` when expanding sub-menus in the swipe-down grid due to empty/spacer child views with `tag == null`; `HyperCameraMod` hooks `F9.f.f` to return `false` for tagless views so Aperture expands and switches cleanly inside the swipe-down menu.
 - `hcm-palette-18pm` (18PM Palette HAL Bridge) does not apply to `ishtar` because `/odm/lib64/camera/plugins/com.xiaomi.plugin.filter.so` is not present on 13 Ultra.
+
+**12S Ultra (`thor`) notes (HyperOS `3.0.6.0.VLACNXM`, Android 15):**
+- **Stock Camera `6.1.000610.0`:** Supports all 12 extra film filters (`600F`–`KG200`, renaming existing stock entries such as `Monsoon` → `KP160`) and `M3`/`M9`/`M10R` in the standard `FILTER` strip (`w2.c` / `com.android.camera.effect.u.c` look LUT hooks, `xo.g` preview LUT fallback, and `com.android.camera.effect.r` filter-select fallback).
+- **Camera `6.7.000280.0`:**
+  - Bypasses the Camera 6.7 device/APK compatibility exit check (`Te.c.L()`).
+  - Enables `DataItemFeature.t4()` for the Leica `CvType` toggle and adds `FLM POS`/`NEG` fallback in Leica Looks when stock filter lists omit ordinals `230`/`231`.
+  - **Portrait mode fixes:** Enables AlgoUp (`DataItemFeature.R7()`) and dual-bokeh parallel `shotType = 6` (`DataItemFeature.U7()`) so captures finish processing in Gallery; uses `SCALER_CROP_REGION` on `cameraId == 4` for 2x close-up without CamX zoom crashes; clamps ultra-wide bokeh zoom ratio to `1.0x`; and uses `activeArraySize` for `cameraId == 4` face/eye overlay coordinates so detection boxes align accurately.
 
 ## Native HAL Backport Path (Experimental, Requires Device)
 
