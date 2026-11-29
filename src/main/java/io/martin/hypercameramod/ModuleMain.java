@@ -3029,9 +3029,10 @@ public class ModuleMain extends XposedModule {
     }
 
     // Xiaomi 12S Ultra (thor) Dual Bokeh HAL (cameraId 4: cam0 + cam2) fails
-    // UpdateMasterIndexForBokeh() on frame 0 when CONTROL_ZOOM_RATIO > 1.0.
-    // Force SCALER_CROP_REGION instead of CONTROL_ZOOM_RATIO on cameraId 4 so
-    // close-up (2x) portrait still crops without crashing CamX.
+    // UpdateMasterIndexForBokeh() on frame 0 when CONTROL_ZOOM_RATIO > 1.0, or
+    // when Full body mode (BOKEH_ROLE 63) receives zoomRatio > 1.0.
+    // Force SCALER_CROP_REGION instead of CONTROL_ZOOM_RATIO on cameraId 4 for
+    // close-up (2x), and force zoomRatio 1.0f when ultra-wide bokeh is enabled.
     private void installPortraitZoomHook(ClassLoader loader) {
         if (portraitZoomHooked || !"thor".equalsIgnoreCase(android.os.Build.DEVICE)) {
             return;
@@ -3051,8 +3052,26 @@ public class ModuleMain extends XposedModule {
                 }
                 return chain.proceed();
             });
+            try {
+                Class<?> portraitZoom = loader.loadClass("l9.z");
+                Method kh = portraitZoom.getDeclaredMethod("Kh", float.class);
+                Class<?> dataRepo = loader.loadClass("h2.a");
+                Method getConfig = dataRepo.getDeclaredMethod("a");
+                Class<?> configClass = loader.loadClass("s2.l1");
+                Method isUltraWideBokeh = configClass.getDeclaredMethod("B");
+                if (kh.getReturnType() == float.class && isUltraWideBokeh.getReturnType() == boolean.class) {
+                    hook(kh).intercept(chain -> {
+                        Object cfg = getConfig.invoke(null);
+                        if (cfg != null && Boolean.TRUE.equals(isUltraWideBokeh.invoke(cfg))) {
+                            return 1.0f;
+                        }
+                        return chain.proceed();
+                    });
+                }
+            } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            }
             portraitZoomHooked = true;
-            log(Log.INFO, TAG, "hooked n9.e.g5 (thor Portrait cameraId=4 uses SCALER_CROP_REGION)");
+            log(Log.INFO, TAG, "hooked n9.e.g5 and l9.z.Kh (thor Portrait zoom)");
         } catch (ClassNotFoundException | NoSuchMethodException ignored) {
         } catch (Throwable t) {
             log(Log.WARN, TAG, "could not hook n9.e.g5: " + t);
