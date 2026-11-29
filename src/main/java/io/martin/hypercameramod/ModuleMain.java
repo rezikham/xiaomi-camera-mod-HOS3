@@ -3077,6 +3077,33 @@ public class ModuleMain extends XposedModule {
                 }
             } catch (ClassNotFoundException | NoSuchMethodException ignored) {
             }
+            try {
+                Class<?> faceCb = loader.loadClass("u6.L");
+                Class<?> faceArrCls = loader.loadClass("[Ln9.h0;");
+                Class<?> faceInfoCls = loader.loadClass("Uy.d");
+                Method onFace = faceCb.getDeclaredMethod("a", faceArrCls, faceInfoCls, android.graphics.Rect.class);
+                Method dMethod = capsUtil.getDeclaredMethod("d", caps);
+                java.lang.reflect.Field modRefField = faceCb.getDeclaredField("a");
+                modRefField.setAccessible(true);
+                hook(onFace).intercept(chain -> {
+                    Object self = chain.getThisObject();
+                    Object refObj = self != null ? modRefField.get(self) : null;
+                    Object mod = refObj instanceof java.lang.ref.WeakReference
+                            ? ((java.lang.ref.WeakReference<?>) refObj).get() : null;
+                    if (mod != null) {
+                        Object camMgr = mod.getClass().getMethod("getCameraManager").invoke(mod);
+                        Object capsObj = camMgr != null ? camMgr.getClass().getMethod("c").invoke(camMgr) : null;
+                        if (capsObj != null && ((Integer) k.invoke(null, capsObj)) == 4) {
+                            Object activeArray = dMethod.invoke(null, capsObj);
+                            if (activeArray != null) {
+                                return chain.proceed(new Object[]{chain.getArg(0), chain.getArg(1), activeArray});
+                            }
+                        }
+                    }
+                    return chain.proceed();
+                });
+            } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException ignored) {
+            }
             portraitZoomHooked = true;
             log(Log.INFO, TAG, "hooked n9.e.g5 and l9.z.Kh (thor Portrait zoom)");
         } catch (ClassNotFoundException | NoSuchMethodException ignored) {
