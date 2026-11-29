@@ -3029,29 +3029,33 @@ public class ModuleMain extends XposedModule {
     }
 
     // Xiaomi 12S Ultra (thor) Dual Bokeh HAL (cameraId 4: cam0 + cam2) fails
-    // UpdateMasterIndexForBokeh() on frame 0 when deviceBasedZoomRatio > 1.0.
+    // UpdateMasterIndexForBokeh() on frame 0 when CONTROL_ZOOM_RATIO > 1.0.
+    // Force SCALER_CROP_REGION instead of CONTROL_ZOOM_RATIO on cameraId 4 so
+    // close-up (2x) portrait still crops without crashing CamX.
     private void installPortraitZoomHook(ClassLoader loader) {
         if (portraitZoomHooked || !"thor".equalsIgnoreCase(android.os.Build.DEVICE)) {
             return;
         }
         try {
-            Class<?> portraitZoom = loader.loadClass("l9.z");
-            Method kh = portraitZoom.getDeclaredMethod("Kh", float.class);
-            if (kh.getReturnType() != float.class) {
+            Class<?> capsUtil = loader.loadClass("n9.e");
+            Class<?> caps = loader.loadClass("n9.d");
+            Method g5 = capsUtil.getDeclaredMethod("g5", caps);
+            Method k = capsUtil.getDeclaredMethod("k", caps);
+            if (g5.getReturnType() != boolean.class || k.getReturnType() != int.class) {
                 return;
             }
-            hook(kh).intercept(chain -> {
-                Object res = chain.proceed();
-                if (res instanceof Float f && f > 1.0f) {
-                    return 1.0f;
+            hook(g5).intercept(chain -> {
+                Object arg = chain.getArg(0);
+                if (arg != null && ((Integer) k.invoke(null, arg)) == 4) {
+                    return false;
                 }
-                return res;
+                return chain.proceed();
             });
             portraitZoomHooked = true;
-            log(Log.INFO, TAG, "hooked l9.z.Kh (thor Portrait zoom clamp -> 1.0)");
+            log(Log.INFO, TAG, "hooked n9.e.g5 (thor Portrait cameraId=4 uses SCALER_CROP_REGION)");
         } catch (ClassNotFoundException | NoSuchMethodException ignored) {
         } catch (Throwable t) {
-            log(Log.WARN, TAG, "could not hook l9.z.Kh: " + t);
+            log(Log.WARN, TAG, "could not hook n9.e.g5: " + t);
         }
     }
 
