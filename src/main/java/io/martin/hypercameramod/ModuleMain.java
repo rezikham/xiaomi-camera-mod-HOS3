@@ -3018,6 +3018,13 @@ public class ModuleMain extends XposedModule {
                     }
                 } catch (NoSuchMethodException ignored) {
                 }
+                try {
+                    Method u7 = featureBase.getDeclaredMethod("U7");
+                    if (u7.getReturnType() == boolean.class) {
+                        hook(u7).intercept(chain -> true);
+                    }
+                } catch (NoSuchMethodException ignored) {
+                }
             }
             cvTypeSupportHooked = true;
             log(Log.INFO, TAG, "hooked " + featureBase.getName() + ".t4 (Leica CvType support)");
