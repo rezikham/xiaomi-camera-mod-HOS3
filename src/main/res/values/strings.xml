@@ -32,7 +32,22 @@
     <string name="pref_extra_filters_summary">Expose all 12 film simulation filters: 600F, BF70, R600, P100F, F-50, KC64, V250, H400, KP160, FC400, C-50D, KG200. Existing entries are reused and renamed to the film code.</string>
     <string name="pref_extra_filters_key">extra_filters_enabled</string>
 
+    <string name="pref_legend_cloud_mode_key">legend_cloud_mode</string>
+    <string name="pref_legend_cloud_mode_title">Media Editor Cloud UI</string>
+    <string name="pref_legend_cloud_mode_dialog_title">Select Media Editor Cloud UI</string>
+    <string-array name="pref_legend_cloud_mode_entries">
+        <item>Essential Moment (18 Pro)</item>
+        <item>Leica Essential (Leica Edition)</item>
+        <item>Off (stock)</item>
+    </string-array>
+    <string-array name="pref_legend_cloud_mode_values">
+        <item>xm</item>
+        <item>leica</item>
+        <item>off</item>
+    </string-array>
+
     <string name="menu_force_stop_camera">Force Stop Camera</string>
+    <string name="menu_force_stop_editor">Force Stop Gallery &amp; Editor</string>
     <string name="menu_hide_launcher">Hide launcher icon</string>
     <string name="pref_hide_launcher_title">Hide App Icon from Launcher</string>
     <string name="pref_hide_launcher_summary">Hide the HyperCameraMod icon from the app drawer. You can still access settings from Vector/LSPosed module list.</string>

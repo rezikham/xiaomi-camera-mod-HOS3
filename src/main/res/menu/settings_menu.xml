@@ -9,6 +9,11 @@
         app:showAsAction="ifRoom" />
 
     <item
+        android:id="@+id/menu_force_stop_editor"
+        android:title="@string/menu_force_stop_editor"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_hide_launcher"
         android:title="@string/menu_hide_launcher"
         android:checkable="true"

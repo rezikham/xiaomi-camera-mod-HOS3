@@ -198,7 +198,9 @@ public class ModuleMain extends XposedModule {
             return;
         }
         if (MEDIA_EDITOR_PACKAGE.equals(pkg)) {
-            installMediaEditorHooks(loader);
+            if ("onPackageReady".equals(stage)) {
+                installMediaEditorHooks(loader);
+            }
             return;
         }
         if (!CAMERA_PACKAGE.equals(pkg)) {
@@ -3656,67 +3658,10 @@ public class ModuleMain extends XposedModule {
         if (mediaEditorHooked) {
             return;
         }
-        try {
-            Class<?> provider = Class.forName(
-                    "com.miui.mediaeditor.provider.MediaEditorProviderForGallery", false, loader);
-            Method call = provider.getDeclaredMethod("call",
-                    String.class, String.class, android.os.Bundle.class);
-            hook(call).intercept(chain -> {
-                Object res = chain.proceed();
-                if (res instanceof android.os.Bundle bundle) {
-                    String method = (String) chain.getArg(0);
-                    if ("method_is_refocus_support".equals(method)) {
-                        // 18PM Gallery only enables the Portrait capsule when MediaEditor does NOT
-                        // claim refocus, then routes to ExtraPhoto (the stock 14U path).
-                        bundle.putBoolean("key_common_is_support", false);
-                    } else if ("method_is_legend_available".equals(method)
-                            || "method_is_xm_legend_available".equals(method)) {
-                        bundle.putBoolean("key_common_is_available", true);
-                    } else {
-                        if (bundle.containsKey("method_is_legend_available")) {
-                            bundle.putBoolean("method_is_legend_available", true);
-                        }
-                        if (bundle.containsKey("method_is_xm_legend_available")) {
-                            bundle.putBoolean("method_is_xm_legend_available", true);
-                        }
-                    }
-                }
-                return res;
-            });
-
-            try {
-                Class<?> xmLegendGate = Class.forName("ft.t", false, loader);
-                boolean hasMadridSet = false;
-                for (java.lang.reflect.Field f : xmLegendGate.getDeclaredFields()) {
-                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
-                            && java.util.Set.class.isAssignableFrom(f.getType())) {
-                        f.setAccessible(true);
-                        Object v = f.get(null);
-                        if (v instanceof java.util.Set<?> set && set.contains("madrid")) {
-                            hasMadridSet = true;
-                            break;
-                        }
-                    }
-                }
-                if (hasMadridSet) {
-                    Method m = xmLegendGate.getDeclaredMethod("a");
-                    if (m.getReturnType() == boolean.class
-                            && java.lang.reflect.Modifier.isStatic(m.getModifiers())) {
-                        hook(m).intercept(chain -> Boolean.TRUE);
-                        log(Log.INFO, TAG, "MediaEditor XM Legend (ft.t.a) hook installed");
-                    }
-                }
-            } catch (Throwable t) {
-                log(Log.DEBUG, TAG, "MediaEditor XM Legend hook skipped: " + t);
-            }
-
-            installMediaEditorRefocusHook(loader);
-
-            mediaEditorHooked = true;
-            log(Log.INFO, TAG, "MediaEditor Essential hooks installed");
-        } catch (Throwable t) {
-            log(Log.WARN, TAG, "MediaEditor Essential hooks failed: " + t);
-        }
+        new LegendCloudHooks(this, loader).install();
+        installMediaEditorRefocusHook(loader);
+        mediaEditorHooked = true;
+        log(Log.INFO, TAG, "MediaEditor Essential hooks installed");
     }
 
     /**

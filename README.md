@@ -14,6 +14,7 @@
 - M3/M9 in the current UI (standard FILTER strip or Leica Looks)
 - Leica Essential CMOS (M10R) style
 - **Moment App pipeline** (real M3/M9 post-capture processing, off by default)
+- **Media Editor Cloud UI** (activates Essential Moment or Leica Essential cloud editing in `com.miui.mediaeditor` on CN and Global/EEA ROMs)
 - Film simulation filters: 600F, BF70, R600, P100F, F-50, KC64, V250, H400, KP160, FC400, C-50D, KG200 (existing entries are reused and renamed to the film code)
 - Settings app with toggles, **Force Stop Camera**, and **Hide launcher icon**
 
@@ -24,7 +25,7 @@ Package: `io.rezikham.hypercameramod`
 - Xiaomi phone on HyperOS 3 or HyperOS 4 with Xiaomi Camera 6.1, 6.4–6.8. Feature coverage depends on the camera version (see below).
 - Root with Magisk, KernelSU or APatch. Only the settings app's **Force Stop Camera** button needs it.
 - LSPosed or Vector with libxposed API 101/102. The settings-to-camera bridge needs API 102; on API 101 the toggles do not reach Camera, but the hooks and the system-property fallbacks still work.
-- Module scope: **Camera** only (`com.android.camera`).
+- Module scope: **Camera** (`com.android.camera`), plus **Gallery** (`com.miui.gallery`) and **Media Editor** (`com.miui.mediaeditor`) for Essential photo recognition, Portrait refocus routing, and the Media Editor Cloud UI.
 
 ### Tested builds
 
@@ -142,6 +143,7 @@ Open **HyperCameraMod** from the app drawer or from the module's entry in LSPose
 | Extra Film Filters | on | Exposes all 12 film filters (600F through KG200). A filter the camera already has is reused and its name is changed to the film code instead of adding a duplicate. |
 | Original Portrait Style | on (17 Ultra / 18 Pro Max), off (14 Ultra) | Shows Original in the Portrait style picker. On 14 Ultra uses software post-capture (depth map + bokeh renderer). |
 | Moment App Pipeline (M3/M9) | off | Enables real M3/M9 post-capture processing via Moment App parametric filter + Monopan grain. |
+| Media Editor Cloud UI | Essential Moment (`xm`) | Selects the cloud edit UI in `com.miui.mediaeditor`: **Essential Moment (18 Pro)** (`xm`), **Leica Essential (Leica Edition)** (`leica`), or **Off (stock)** (`off`). |
 
 The toolbar has **Force Stop Camera** (root required; grant it in Magisk/KernelSU/APatch). The overflow menu has **Hide launcher icon**, which removes the app icon while keeping the settings reachable from LSPosed/Vector. After changing a toggle, force-stop Camera and open it again.
 
@@ -184,6 +186,7 @@ su -c "setprop camera.feature.original_portrait 1"       # Original portrait (so
 su -c "setprop camera.feature.essential_std 1"           # enable Leica Essential in standard UI (M3/M9)
 su -c "setprop camera.feature.essential_pipeline 1"      # enable Moment App pipeline (M3/M9 post-capture)
 su -c "setprop camera.debug.mivi3.output.jpeg true"      # HAL gate for M3/M9 LUT slot
+su -c "setprop debug.hyperlegend.mode xm"                # Media Editor Cloud UI: xm | leica | off
 ```
 
 **HAL module properties** (set by `post-fs-data.sh` automatically):

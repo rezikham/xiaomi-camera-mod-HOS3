@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
     <SwitchPreferenceCompat
         android:key="@string/pref_essential_mode_key"
         android:title="@string/pref_essential_mode_title"
@@ -28,4 +29,13 @@
         android:title="@string/pref_extra_filters_title"
         android:summary="@string/pref_extra_filters_summary"
         android:defaultValue="true" />
+
+    <ListPreference
+        android:key="@string/pref_legend_cloud_mode_key"
+        android:title="@string/pref_legend_cloud_mode_title"
+        android:dialogTitle="@string/pref_legend_cloud_mode_dialog_title"
+        android:entries="@array/pref_legend_cloud_mode_entries"
+        android:entryValues="@array/pref_legend_cloud_mode_values"
+        android:defaultValue="xm"
+        app:useSimpleSummaryProvider="true" />
 </PreferenceScreen>

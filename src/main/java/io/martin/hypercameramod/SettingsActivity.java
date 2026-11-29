@@ -17,6 +17,8 @@ import io.github.libxposed.service.XposedServiceHelper;
 public class SettingsActivity extends AppCompatActivity {
 
     private static final String CAMERA_PACKAGE = "com.android.camera";
+    private static final String GALLERY_PACKAGE = "com.miui.gallery";
+    private static final String MEDIA_EDITOR_PACKAGE = "com.miui.mediaeditor";
     private static final String LAUNCHER_ALIAS = "io.martin.hypercameramod.LauncherAlias";
 
     // The camera process reads these through libxposed remote preferences.
@@ -24,6 +26,8 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String ORIGINAL_PORTRAIT_KEY = "original_portrait_enabled";
     private static final String LEICA_THEME_KEY = "leica_theme_enabled";
     private static final String ESSENTIAL_MODE_KEY = "essential_mode_enabled";
+    private static final String LEGEND_CLOUD_MODE_KEY = "legend_cloud_mode";
+    private static final String LEGEND_CLOUD_MODE_DEFAULT = "xm";
     private static final String OLD_LOOKS_ENTRIES_KEY = "looks_entries_enabled";
     private static final String OLD_LEICA_UI_KEY = "leica_ui_enabled";
     // One-shot marker: the standard-strip and Leica-Looks M3/M9 switches are now one setting.
@@ -45,6 +49,10 @@ public class SettingsActivity extends AppCompatActivity {
 
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (prefs, key) -> {
+                if (LEGEND_CLOUD_MODE_KEY.equals(key)) {
+                    pushStringPreference(key, prefs.getString(key, LEGEND_CLOUD_MODE_DEFAULT));
+                    return;
+                }
                 for (int i = 0; i < SETTING_KEYS.length; i++) {
                     if (SETTING_KEYS[i].equals(key)) {
                         pushPreference(key, prefs.getBoolean(key, SETTING_DEFAULTS[i]));
@@ -165,6 +173,10 @@ public class SettingsActivity extends AppCompatActivity {
                 editor.putBoolean(SETTING_KEYS[i], local.getBoolean(SETTING_KEYS[i], SETTING_DEFAULTS[i]));
             }
         }
+        if (local.contains(LEGEND_CLOUD_MODE_KEY)) {
+            editor.putString(LEGEND_CLOUD_MODE_KEY,
+                    local.getString(LEGEND_CLOUD_MODE_KEY, LEGEND_CLOUD_MODE_DEFAULT));
+        }
         editor.apply();
     }
 
@@ -172,6 +184,13 @@ public class SettingsActivity extends AppCompatActivity {
         SharedPreferences prefs = modulePrefs;
         if (prefs != null) {
             prefs.edit().putBoolean(key, value).apply();
+        }
+    }
+
+    private void pushStringPreference(String key, String value) {
+        SharedPreferences prefs = modulePrefs;
+        if (prefs != null) {
+            prefs.edit().putString(key, value).apply();
         }
     }
 
@@ -208,6 +227,9 @@ public class SettingsActivity extends AppCompatActivity {
         if (id == R.id.menu_force_stop) {
             forceStopCamera();
             return true;
+        } else if (id == R.id.menu_force_stop_editor) {
+            forceStopGalleryAndEditor();
+            return true;
         } else if (id == R.id.menu_hide_launcher) {
             toggleLauncherIcon();
             return true;
@@ -240,6 +262,34 @@ public class SettingsActivity extends AppCompatActivity {
             runOnUiThread(() -> Toast.makeText(this,
                     ok ? "Camera stopped."
                             : "Could not stop Camera. Grant root to HyperCameraMod (Magisk) or stop it from App info."
+                                    + (why == null ? "" : "\n" + why),
+                    Toast.LENGTH_LONG).show());
+        }).start();
+    }
+
+    private void forceStopGalleryAndEditor() {
+        Toast.makeText(this, "Stopping Gallery & Media Editor…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            boolean stopped = false;
+            String reason = null;
+            try {
+                Process process = new ProcessBuilder("su", "-c",
+                        "am force-stop " + MEDIA_EDITOR_PACKAGE
+                                + " && am force-stop " + GALLERY_PACKAGE)
+                        .redirectErrorStream(true)
+                        .start();
+                stopped = process.waitFor() == 0;
+                if (!stopped) {
+                    reason = "su exited with code " + process.exitValue();
+                }
+            } catch (Throwable t) {
+                reason = t.getMessage();
+            }
+            final boolean ok = stopped;
+            final String why = reason;
+            runOnUiThread(() -> Toast.makeText(this,
+                    ok ? "Gallery & Media Editor stopped."
+                            : "Could not stop Gallery & Media Editor. Grant root to HyperCameraMod or stop them from App info."
                                     + (why == null ? "" : "\n" + why),
                     Toast.LENGTH_LONG).show());
         }).start();
