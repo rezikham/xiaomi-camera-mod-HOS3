@@ -336,6 +336,7 @@ public class ModuleMain extends XposedModule {
                 create.setAccessible(true);
                 Field category = field(item, "a");
                 Field ordinal = field(item, "b");
+                Field title = field(item, "c");
                 Class<?> strings = null;
                 for (String name : new String[]{"Z9.f", "com.xiaomi.camera.cloudfilter.R$string"}) {
                     try {
@@ -365,7 +366,7 @@ public class ModuleMain extends XposedModule {
                         }
                         if (asked instanceof Integer c && (c == LEGACY_CATEGORY
                                 || c == LEGACY_PANEL_CATEGORY) && result instanceof List<?> list) {
-                            addLegacyFilms(list, c, create, category, ordinal, stringsClass,
+                            addLegacyFilms(list, c, create, category, ordinal, title, stringsClass,
                                     films, useAllOrder);
                             if (!list.isEmpty()) {
                                 debugKeys("filter list category " + c + " (ordinals)", list, ordinal);
@@ -625,23 +626,28 @@ public class ModuleMain extends XposedModule {
 
     @SuppressWarnings("unchecked")
     private void addLegacyFilms(List<?> raw, int asked, Constructor<?> create, Field category,
-            Field ordinal, Class<?> strings, Film[] films, boolean useAllOrder) throws Exception {
+            Field ordinal, Field title, Class<?> strings, Film[] films, boolean useAllOrder)
+            throws Exception {
         List<Object> list = (List<Object>) raw;
-        Set<Integer> present = new HashSet<>();
+        Map<Integer, Object> present = new HashMap<>();
         for (Object entry : list) {
             if (category.getInt(entry) == asked) {
-                present.add(ordinal.getInt(entry));
+                present.put(ordinal.getInt(entry), entry);
             }
         }
         List<String> added = new ArrayList<>();
         for (int i = 0; i < films.length; i++) {
             Film film = films[i];
-            if (present.contains(film.ordinal())) {
-                continue;
-            }
             int name = nameStringHooked
                     ? (FILM_NAME_BASE | film.ordinal())
                     : resourceId(strings, film.codeStringId(), "string");
+            Object existing = present.get(film.ordinal());
+            if (existing != null) {
+                if (nameStringHooked) {
+                    title.setInt(existing, name);
+                }
+                continue;
+            }
             int image;
             try {
                 image = resourceId(null, film.imageId(), "drawable");
