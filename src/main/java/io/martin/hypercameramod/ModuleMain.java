@@ -1514,8 +1514,9 @@ public class ModuleMain extends XposedModule {
                         continue;
                     }
                     hook(m).intercept(chain -> {
+                        int id = -1;
                         try {
-                            int id = (Integer) getModuleId.invoke(chain.getThisObject());
+                            id = (Integer) getModuleId.invoke(chain.getThisObject());
                             currentModuleId = id;
                             if (id != MODE_PORTRAIT) {
                                 setHalBokehBypass(false);
@@ -1524,7 +1525,16 @@ public class ModuleMain extends XposedModule {
                             }
                         } catch (Throwable ignored) {
                         }
-                        return chain.proceed();
+                        Object res = chain.proceed();
+                        try {
+                            if (id == ESSENTIAL_MODE) {
+                                syncEssentialPreview(resolveEssentialStyle());
+                            } else if (id != -1 && essentialPreviewApplied) {
+                                clearEssentialPreview();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        return res;
                     });
                 }
                 log(Log.INFO, TAG, "tracking the active camera module for Original Portrait");
@@ -1928,6 +1938,21 @@ public class ModuleMain extends XposedModule {
     private static volatile java.lang.reflect.Field EFFECT_CONTROLLER_FILTER;
     private static final java.util.Set<String> PREVIEW_LOGGED =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
+    // Essential mode (256) GPU preview handles (Camera 6.7 RenderEngineV2Impl / FilterBasicRender).
+    // Drives RENDERER_FILTER directly without touching EffectController.h (mEffectId) so capture
+    // never double-applies filters onto EssentialProcessor output.
+    private static final float[] ESSENTIAL_M3_PARAMS = {1.4f, 1.0f, 0.2f, 0.55f, 0.35f, 0.0f};
+    private static final float[] ESSENTIAL_M9_PARAMS = {1.4f, 1.0f, 0.2f, 0.65f, 0.12f, 0.0f};
+    private static final float[] ESSENTIAL_M10R_PARAMS = {1.4f, 1.0f, 0.2f, 0.45f, 0.0f, 0.0f};
+    private volatile boolean essentialPreviewHooked;
+    private volatile boolean essentialPreviewApplied;
+    private volatile byte essentialPreviewStyle;
+    private static volatile java.lang.reflect.Field EFFECT_CONTROLLER_ENGINE;
+    private static volatile Object RENDERER_FILTER_ENUM;
+    private static volatile java.lang.reflect.Method ENGINE_ADD_RENDERER;
+    private static volatile java.lang.reflect.Method ENGINE_SET_ATTR;
+    private static volatile java.lang.reflect.Method ENGINE_SET_ENABLED;
+    private static volatile int FILTER_ID_NONE_VAL = 0x10200;
     private volatile boolean looksEntriesHooked;
     private volatile boolean uiHooksInstalled;
     private volatile boolean lookTextHooked;
@@ -2716,6 +2741,7 @@ public class ModuleMain extends XposedModule {
             });
             installPreviewLutSaverHook(loader);
             installFilterSelectHook(loader);
+            installEssentialPreviewHooks(loader);
             installCandyProbeHook(loader);
             log(Log.INFO, TAG, "installed M3/M9 preview LUT hook");
         } catch (Throwable t) {
@@ -2742,7 +2768,7 @@ public class ModuleMain extends XposedModule {
             hook(setEffect).intercept(chain -> {
                 int id = (Integer) chain.getArg(0);
                 int ordinal = id & 0xFFFF;
-                if (ordinal == LOOK_M3 || ordinal == LOOK_M9) {
+                if (ordinal == LOOK_M3 || ordinal == LOOK_M9 || ordinal == LOOK_M10R) {
                     ACTIVE_LOOK = ordinal;
                     ACTIVE_LOOK_AT = System.currentTimeMillis();
                     log(Log.INFO, TAG, "effect filter id=" + id
@@ -2751,7 +2777,14 @@ public class ModuleMain extends XposedModule {
                     ACTIVE_LOOK = 0;
                     log(Log.INFO, TAG, "effect filter cleared by e0 id=" + id);
                 }
-                return chain.proceed();
+                Object res = chain.proceed();
+                if (currentModuleId == ESSENTIAL_MODE && (id == FILTER_ID_NONE_VAL || id == 0)) {
+                    syncEssentialPreview(resolveEssentialStyle());
+                } else if (currentModuleId != ESSENTIAL_MODE) {
+                    essentialPreviewApplied = false;
+                    essentialPreviewStyle = 0;
+                }
+                return res;
             });
             log(Log.INFO, TAG, "installed filter selection hook");
         } catch (Throwable t) {
@@ -2845,11 +2878,259 @@ public class ModuleMain extends XposedModule {
         }
     }
 
+    private void installEssentialPreviewHooks(ClassLoader loader) {
+        if (essentialPreviewHooked) {
+            return;
+        }
+        try {
+            Class<?> ec = Class.forName("com.xiaomi.camera.effect.EffectController", false, loader);
+            Field engineField = ec.getDeclaredField("V");
+            engineField.setAccessible(true);
+            EFFECT_CONTROLLER_ENGINE = engineField;
+
+            Class<?> rendererType = Class.forName("Uu.d", false, loader);
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object filterEnum = Enum.valueOf((Class<Enum>) rendererType, "RENDERER_FILTER");
+            RENDERER_FILTER_ENUM = filterEnum;
+
+            Class<?> renderEngine = Class.forName("Su.w", false, loader);
+            ENGINE_ADD_RENDERER = renderEngine.getMethod("V0", rendererType);
+            ENGINE_SET_ATTR = renderEngine.getMethod("d1", rendererType, Object[].class);
+            ENGINE_SET_ENABLED = renderEngine.getMethod("Y0", rendererType, boolean.class);
+
+            try {
+                Class<?> filterInfo = Class.forName("j3.b", false, loader);
+                Field noneField = filterInfo.getDeclaredField("O");
+                noneField.setAccessible(true);
+                FILTER_ID_NONE_VAL = noneField.getInt(null);
+            } catch (Throwable ignored) {
+                FILTER_ID_NONE_VAL = 0x10200;
+            }
+
+            // Re-sync when RenderEngine is attached or EffectController resets while in Essential mode.
+            try {
+                Method setEngine = ec.getDeclaredMethod("s0", renderEngine);
+                hook(setEngine).intercept(chain -> {
+                    Object res = chain.proceed();
+                    try {
+                        if (currentModuleId == ESSENTIAL_MODE && chain.getArg(0) != null) {
+                            syncEssentialPreview(resolveEssentialStyle());
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return res;
+                });
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "cannot hook EffectController.s0: " + t);
+            }
+            try {
+                Method reset = ec.getDeclaredMethod("X");
+                hook(reset).intercept(chain -> {
+                    Object res = chain.proceed();
+                    try {
+                        if (currentModuleId == ESSENTIAL_MODE) {
+                            syncEssentialPreview(resolveEssentialStyle());
+                        } else {
+                            essentialPreviewApplied = false;
+                            essentialPreviewStyle = 0;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return res;
+                });
+            } catch (Throwable ignored) {
+            }
+
+            // Sync live preview immediately when the user switches M3 / M9 / M10R in the picker.
+            try {
+                Class<?> compData = Class.forName("com.android.camera.data.data.c", false, loader);
+                Method setVal = compData.getDeclaredMethod("setComponentValue", int.class, String.class);
+                Method getKey = compData.getDeclaredMethod("getKey", int.class);
+                hook(setVal).intercept(chain -> {
+                    Object res = chain.proceed();
+                    try {
+                        Object self = chain.getThisObject();
+                        int mode = (Integer) chain.getArg(0);
+                        String val = (String) chain.getArg(1);
+                        boolean isLegendary = self != null
+                                && ("s2.A".equals(self.getClass().getName())
+                                || "pref_legendary_mode_key".equals(getKey.invoke(self, mode)));
+                        if (isLegendary && val != null) {
+                            byte style = "M9".equalsIgnoreCase(val) ? (byte) 1
+                                    : "M3".equalsIgnoreCase(val) ? (byte) 2
+                                    : M10R.equalsIgnoreCase(val) ? (byte) 3 : 0;
+                            if (style != 0) {
+                                lastLegend = style;
+                                lastLegendTime = android.os.SystemClock.elapsedRealtime();
+                                if (currentModuleId == ESSENTIAL_MODE || mode == ESSENTIAL_MODE) {
+                                    syncEssentialPreview(style);
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return res;
+                });
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "cannot hook ComponentData.setComponentValue: " + t);
+            }
+
+            essentialPreviewHooked = true;
+            log(Log.INFO, TAG, "installed Essential live GPU preview hooks");
+        } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException e) {
+            log(Log.INFO, TAG, "Essential GPU preview skipped (not Camera 6.7): " + e.getMessage());
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "cannot install Essential GPU preview hooks: " + t);
+        }
+    }
+
+    private boolean shouldApplyEssentialPreview(byte style) {
+        if (style != 1 && style != 2 && style != 3) {
+            return false;
+        }
+        if (halLutSlotEnabled()) {
+            return false;
+        }
+        if (!essentialPipelineEnabled() && !compatFallbackEnabled()) {
+            return false;
+        }
+        if ((style == 1 || style == 2) && HalCapabilities.hasLegendHal()) {
+            return false;
+        }
+        if (style == 3 && HalCapabilities.hasM10r()) {
+            return false;
+        }
+        return true;
+    }
+
+    private byte resolveEssentialStyle() {
+        byte style = legendFromPrefs();
+        if (style == 0 && (lastLegend == 1 || lastLegend == 2 || lastLegend == 3)) {
+            style = lastLegend;
+        }
+        if (style == 0) {
+            style = 1; // M9 is Camera's default in s2.A.getDefaultValue(256)
+        }
+        return style;
+    }
+
+    private static Object getRenderEngine() {
+        try {
+            java.lang.reflect.Method get = EFFECT_CONTROLLER_GET;
+            java.lang.reflect.Field field = EFFECT_CONTROLLER_ENGINE;
+            if (get == null || field == null) {
+                return null;
+            }
+            Object controller = get.invoke(null);
+            if (controller == null) {
+                return null;
+            }
+            Object ref = field.get(controller);
+            if (ref instanceof java.lang.ref.WeakReference<?> weak) {
+                return weak.get();
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private void syncEssentialPreview(byte style) {
+        if (!shouldApplyEssentialPreview(style)) {
+            if (essentialPreviewApplied) {
+                clearEssentialPreview();
+            }
+            return;
+        }
+        Object engine = getRenderEngine();
+        if (engine == null || RENDERER_FILTER_ENUM == null
+                || ENGINE_SET_ATTR == null || ENGINE_SET_ENABLED == null) {
+            return;
+        }
+        try {
+            String lutName;
+            boolean needDark;
+            boolean needNoise;
+            float[] params;
+            if (essentialPipelineEnabled()) {
+                lutName = style == 2 ? "lut_essential_m3"
+                        : style == 3 ? "lut_essential_m10r" : "lut_essential_m9";
+                needDark = true;
+                needNoise = style == 2 || style == 1;
+                params = style == 2 ? ESSENTIAL_M3_PARAMS
+                        : style == 3 ? ESSENTIAL_M10R_PARAMS : ESSENTIAL_M9_PARAMS;
+            } else {
+                lutName = style == 2 ? "lut_m3"
+                        : style == 3 ? "lut_m10r" : "lut_m9";
+                needDark = false;
+                needNoise = false;
+                params = new float[0];
+            }
+            if (ENGINE_ADD_RENDERER != null) {
+                ENGINE_ADD_RENDERER.invoke(engine, RENDERER_FILTER_ENUM);
+            }
+            Object[] attrs = new Object[]{
+                    lutName,
+                    needDark,
+                    512,
+                    100,
+                    needNoise,
+                    Boolean.FALSE,
+                    Boolean.FALSE,
+                    params,
+                    Boolean.FALSE,
+                    0
+            };
+            ENGINE_SET_ATTR.invoke(engine, RENDERER_FILTER_ENUM, (Object) attrs);
+            ENGINE_SET_ENABLED.invoke(engine, RENDERER_FILTER_ENUM, Boolean.TRUE);
+            boolean changed = !essentialPreviewApplied || essentialPreviewStyle != style;
+            essentialPreviewApplied = true;
+            essentialPreviewStyle = style;
+            if (changed) {
+                log(Log.INFO, TAG, "Essential preview applied style=" + style
+                        + " lut=" + lutName + " dark=" + needDark + " noise=" + needNoise);
+            }
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "syncEssentialPreview failed: " + t);
+        }
+    }
+
+    private void clearEssentialPreview() {
+        if (!essentialPreviewApplied) {
+            return;
+        }
+        essentialPreviewApplied = false;
+        essentialPreviewStyle = 0;
+        Object engine = getRenderEngine();
+        if (engine == null || RENDERER_FILTER_ENUM == null || ENGINE_SET_ENABLED == null) {
+            return;
+        }
+        try {
+            // Only disable RENDERER_FILTER if EffectController itself has no active filter,
+            // so we never clobber a Photo/Portrait filter already selected by the user.
+            int effectId = FILTER_ID_NONE_VAL;
+            if (EFFECT_CONTROLLER_GET != null && EFFECT_CONTROLLER_FILTER != null) {
+                Object controller = EFFECT_CONTROLLER_GET.invoke(null);
+                if (controller != null) {
+                    effectId = (Integer) EFFECT_CONTROLLER_FILTER.get(controller);
+                }
+            }
+            if (effectId == FILTER_ID_NONE_VAL || effectId == 0) {
+                ENGINE_SET_ENABLED.invoke(engine, RENDERER_FILTER_ENUM, Boolean.FALSE);
+                log(Log.INFO, TAG, "Essential preview cleared");
+            }
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "clearEssentialPreview failed: " + t);
+        }
+    }
+
     private Bitmap freshLookBitmap(String name) {
-        String asset = "lut_m3".equals(name) ? "leica_luts/M3_Monopan.png"
+        String asset = "lut_essential_m3".equals(name) ? "leica_luts/M3_Essential_Preview.png"
+                : "lut_essential_m9".equals(name) ? "leica_luts/M9_Essential_Preview.png"
+                : "lut_essential_m10r".equals(name) ? "leica_luts/M10R_Cmos.png"
+                : "lut_m3".equals(name) ? "leica_luts/M3_Monopan.png"
                 : "lut_m9".equals(name) ? "leica_luts/M9_Ccd.png"
                 : "lut_m10r".equals(name) ? "leica_luts/M10R_Cmos.png" : null;
-        if (moduleApk == null) {
+        if (asset == null || moduleApk == null) {
             return null;
         }
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(moduleApk)) {
@@ -2893,6 +3174,13 @@ public class ModuleMain extends XposedModule {
         // Always decode a fresh bitmap: OpenGl3dUtils.c() recycles the bitmap after the
         // GL upload, so a cached instance would be recycled on the next upload and the
         // native side would read freed pixels.
+        if ("lut_essential_m3".equals(name) || "lut_essential_m9".equals(name)
+                || "lut_essential_m10r".equals(name)) {
+            if (PREVIEW_LOGGED.add(name)) {
+                log(Log.INFO, TAG, "preview LUT " + name);
+            }
+            return freshLookBitmap(name);
+        }
         if (name.contains("lut_m3")) {
             if (PREVIEW_LOGGED.add(name)) {
                 log(Log.INFO, TAG, "preview LUT " + name + " -> lut_m3");
