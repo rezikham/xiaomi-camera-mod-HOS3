@@ -318,112 +318,118 @@ public class ModuleMain extends XposedModule {
     private static final int[] LEGACY_ORDER = {9, 10, 11, 12};
 
     private boolean installLegacy(String stage, ClassLoader loader) {
-        try {
-            Class<?> effect = Class.forName("com.android.camera.effect.EffectController", false,
-                    loader);
-            Method lists = effect.getDeclaredMethod("n", int.class);
-            Class<?> item = Class.forName("P0.d", false, loader);
-            Constructor<?> create = item.getDeclaredConstructor(String.class, int.class, int.class,
-                    int.class, int.class, int.class, int.class);
-            create.setAccessible(true);
-            Field category = field(item, "a");
-            Field ordinal = field(item, "b");
-            // The camera's string-id class is R8-renamed per build (Z9.f on the 14 Ultra's
-            // 6.4.000430.0, something else on the 14 Pro's build of the same version). The
-            // cloudfilter R class is not obfuscated and exists in every build seen so far,
-            // with the same color_effect_entry_* fields.
-            Class<?> strings = null;
-            for (String name : new String[]{"Z9.f", "com.xiaomi.camera.cloudfilter.R$string"}) {
-                try {
-                    strings = Class.forName(name, false, loader);
-                    break;
-                } catch (ClassNotFoundException ignored) {
-                    // try the next candidate
-                }
-            }
-            if (strings == null) {
-                throw new ClassNotFoundException("Z9.f / com.xiaomi.camera.cloudfilter.R$string");
-            }
-            trace(stage + ": string ids from " + strings.getName());
-            final Class<?> stringsClass = strings;
-            // The camera has no class for its image ids (they are inlined), so the images are
-            // looked up by name when the lists are built.
-            for (Film film : LEGACY_FILMS) {
-                stringsClass.getField(film.codeStringId());
-            }
-            hook(lists).intercept(chain -> {
-                Object result = chain.proceed();
-                try {
-                    Object asked = chain.getArg(0);
-                    if (loggedCategories.add(String.valueOf(asked))) {
-                        log(Log.INFO, TAG, "filter list asked for category " + asked + ": "
-                                + (result instanceof List<?> l ? l.size() : "none") + " items");
+        // 6.4 (EffectController.n + P0.d) and 6.1 (effect.r.getFilterInfo + effect.t).
+        String[][] layouts = {
+                {"6.4", "com.android.camera.effect.EffectController", "n", "P0.d",
+                        "f0.M,f0.L", "mapToCloudItems", "initItems", "p"},
+                {"6.1", "com.android.camera.effect.r", "getFilterInfo", "com.android.camera.effect.t",
+                        "h1.t0", "h", "g", "n"},
+        };
+        for (String[] layout : layouts) {
+            String ver = layout[0];
+            try {
+                Class<?> effect = Class.forName(layout[1], false, loader);
+                Method lists = effect.getDeclaredMethod(layout[2], int.class);
+                Class<?> item = Class.forName(layout[3], false, loader);
+                Constructor<?> create = item.getDeclaredConstructor(String.class, int.class,
+                        int.class, int.class, int.class, int.class, int.class);
+                create.setAccessible(true);
+                Field category = field(item, "a");
+                Field ordinal = field(item, "b");
+                Class<?> strings = null;
+                for (String name : new String[]{"Z9.f", "com.xiaomi.camera.cloudfilter.R$string"}) {
+                    try {
+                        strings = Class.forName(name, false, loader);
+                        break;
+                    } catch (ClassNotFoundException ignored) {
                     }
-                    if (asked instanceof Integer c && (c == LEGACY_CATEGORY
-                            || c == LEGACY_PANEL_CATEGORY) && result instanceof List<?> list) {
-                        addLegacyFilms(list, c, create, category, ordinal, stringsClass);
-                        if (!list.isEmpty()) {
-                            debugKeys("filter list category " + c + " (ordinals)", list, ordinal);
+                }
+                if (strings == null) {
+                    throw new ClassNotFoundException("Z9.f / com.xiaomi.camera.cloudfilter.R$string");
+                }
+                trace(stage + ": string ids from " + strings.getName());
+                final Class<?> stringsClass = strings;
+                final Film[] films = "6.1".equals(ver) ? ALL_FILMS : LEGACY_FILMS;
+                for (Film film : films) {
+                    stringsClass.getField(film.codeStringId());
+                }
+                installNameIconHook();
+                final boolean useAllOrder = "6.1".equals(ver);
+                hook(lists).intercept(chain -> {
+                    Object result = chain.proceed();
+                    try {
+                        Object asked = chain.getArg(0);
+                        if (loggedCategories.add(String.valueOf(asked))) {
+                            log(Log.INFO, TAG, "filter list asked for category " + asked + ": "
+                                    + (result instanceof List<?> l ? l.size() : "none") + " items");
                         }
+                        if (asked instanceof Integer c && (c == LEGACY_CATEGORY
+                                || c == LEGACY_PANEL_CATEGORY) && result instanceof List<?> list) {
+                            addLegacyFilms(list, c, create, category, ordinal, stringsClass,
+                                    films, useAllOrder);
+                            if (!list.isEmpty()) {
+                                debugKeys("filter list category " + c + " (ordinals)", list, ordinal);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        log(Log.ERROR, TAG, "could not add film filters", t);
                     }
-                } catch (Throwable t) {
-                    log(Log.ERROR, TAG, "could not add film filters", t);
-                }
-                return result;
-            });
-            hooked = true;
-            profileName = "6.4";
-            trace(stage + ": layout 6.4 matched");
-            log(Log.INFO, TAG, stage + ": camera layout 6.4, hooked " + effect.getName() + "."
-                    + lists.getName());
-            installLegacyComponentHook(loader);
-            return true;
-        } catch (Throwable t) {
-            log(Log.WARN, TAG, stage + ": camera layout 6.4 does not match: " + t);
-            trace(stage + ": layout 6.4 does not match: " + t);
-            return false;
+                    return result;
+                });
+                hooked = true;
+                profileName = ver;
+                trace(stage + ": layout " + ver + " matched");
+                log(Log.INFO, TAG, stage + ": camera layout " + ver + ", hooked "
+                        + effect.getName() + "." + lists.getName());
+                installLegacyComponentHook(loader, layout[4].split(","), layout[5], layout[6],
+                        layout[7], films);
+                return true;
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, stage + ": camera layout " + ver + " does not match: " + t);
+                trace(stage + ": layout " + ver + " does not match: " + t);
+            }
         }
+        return false;
     }
 
     // As in 6.7, the camera builds its filter component from the list above, or, when it holds
     // cloud filter data for the mode, from that data merged with the list, which leaves the films
     // out. When the films are missing after that, build it again from the list alone.
-    private void installLegacyComponentHook(ClassLoader loader) {
+    private void installLegacyComponentHook(ClassLoader loader, String[] candidates,
+                                            String buildMethodName, String initMethodName,
+                                            String keyFieldName, Film[] films) {
         try {
-            // The filter component moved between builds of the same camera version: f0.M on the
-            // 14 Ultra's 6.4.000430.0, f0.L on the 14 Pro's. Both expose the same methods, so
-            // pick the first candidate that has them.
             Class<?> cls = null;
             Method build = null;
             Method init = null;
             Method items = null;
-            for (String name : new String[]{"f0.M", "f0.L"}) {
+            for (String name : candidates) {
                 try {
                     Class<?> candidate = Class.forName(name, false, loader);
-                    build = candidate.getDeclaredMethod("mapToCloudItems", int.class, Map.class);
-                    init = candidate.getDeclaredMethod("initItems", int.class);
+                    build = candidate.getDeclaredMethod(buildMethodName, int.class, Map.class);
+                    init = candidate.getDeclaredMethod(initMethodName, int.class);
                     items = candidate.getMethod("getItems");
                     cls = candidate;
                     break;
                 } catch (Throwable ignored) {
-                    // try the next candidate
                 }
             }
             if (cls == null) {
-                throw new NoSuchMethodException("filter component (f0.M / f0.L)");
+                throw new NoSuchMethodException("filter component");
             }
             final Method componentBuild = build;
             final Method componentInit = init;
             final Method componentItems = items;
             trace("string ids used, filter component is " + cls.getName());
             Class<?> data = Class.forName("com.android.camera.data.data.d", false, loader);
-            Field key = field(data, "p");
+            Field key = field(data, keyFieldName);
             hook(componentInit).intercept(chain -> {
                 Object result = chain.proceed();
                 try {
                     List<?> built = (List<?>) componentItems.invoke(chain.getThisObject());
                     log(Log.INFO, TAG, "filter component set up for mode " + chain.getArg(0) + ": "
-                            + built.size() + " items, " + countLegacyFilms(built, key) + " films");
+                            + built.size() + " items, " + countLegacyFilms(built, key, films)
+                            + " films");
                 } catch (Throwable t) {
                     log(Log.ERROR, TAG, "could not check the filter component", t);
                 }
@@ -436,24 +442,25 @@ public class ModuleMain extends XposedModule {
                     Map<?, ?> cloud = (Map<?, ?>) chain.getArg(1);
                     List<?> built = (List<?>) componentItems.invoke(chain.getThisObject());
                     boolean hasCloud = cloud != null && cloud.containsKey(mode);
-                    int films = countLegacyFilms(built, key);
+                    int filmCount = countLegacyFilms(built, key, films);
                     log(Log.INFO, TAG, "filter component for mode " + mode + ": " + built.size()
-                            + " items, " + films + " films, cloud data " + hasCloud);
+                            + " items, " + filmCount + " films, cloud data " + hasCloud);
                     debugKeys("filter component for mode " + mode + " (as built)", built, key);
-                    if (films == 0 && hasCloud && !merging.get()) {
-                        // Keep what the camera built from the cloud data (it holds filters that
-                        // exist only there) and add the films, taken from a build that uses the
-                        // local list alone.
+                    if (filmCount < films.length && hasCloud && !merging.get()) {
                         merging.set(true);
                         try {
                             Object self = chain.getThisObject();
                             List<Object> merged = new ArrayList<>(built);
+                            Set<Object> existingKeys = new HashSet<>();
+                            for (Object b : built) {
+                                existingKeys.add(key.get(b));
+                            }
                             Map<Object, Object> local = new java.util.concurrent.ConcurrentHashMap<>(cloud);
                             local.remove(mode);
                             componentBuild.invoke(self, mode, local);
                             int added = 0;
                             for (Object item : (List<?>) componentItems.invoke(self)) {
-                                if (isLegacyFilm(item, key)) {
+                                if (isLegacyFilm(item, key, films) && existingKeys.add(key.get(item))) {
                                     merged.add(item);
                                     added++;
                                 }
@@ -494,11 +501,11 @@ public class ModuleMain extends XposedModule {
         throw new NoSuchFieldException("mItems");
     }
 
-    private static boolean isLegacyFilm(Object item, Field key) throws Exception {
+    private static boolean isLegacyFilm(Object item, Field key, Film[] films) throws Exception {
         Object k = key.get(item);
         if (k instanceof String text && text.matches("\\d+")) {
             int ordinal = (int) (Long.parseLong(text) & 0xFFFF);
-            for (Film film : LEGACY_FILMS) {
+            for (Film film : films) {
                 if (film.ordinal() == ordinal) {
                     return true;
                 }
@@ -606,17 +613,11 @@ public class ModuleMain extends XposedModule {
     }
 
     // A component filter's key is its category in the high 16 bits and its ordinal in the low 16
-    private static int countLegacyFilms(List<?> built, Field key) throws Exception {
+    private static int countLegacyFilms(List<?> built, Field key, Film[] films) throws Exception {
         int count = 0;
         for (Object item : built) {
-            Object k = key.get(item);
-            if (k instanceof String text && text.matches("\\d+")) {
-                int ordinal = (int) (Long.parseLong(text) & 0xFFFF);
-                for (Film film : LEGACY_FILMS) {
-                    if (film.ordinal() == ordinal) {
-                        count++;
-                    }
-                }
+            if (isLegacyFilm(item, key, films)) {
+                count++;
             }
         }
         return count;
@@ -624,7 +625,7 @@ public class ModuleMain extends XposedModule {
 
     @SuppressWarnings("unchecked")
     private void addLegacyFilms(List<?> raw, int asked, Constructor<?> create, Field category,
-            Field ordinal, Class<?> strings) throws Exception {
+            Field ordinal, Class<?> strings, Film[] films, boolean useAllOrder) throws Exception {
         List<Object> list = (List<Object>) raw;
         Set<Integer> present = new HashSet<>();
         for (Object entry : list) {
@@ -633,15 +634,23 @@ public class ModuleMain extends XposedModule {
             }
         }
         List<String> added = new ArrayList<>();
-        for (int i = 0; i < LEGACY_FILMS.length; i++) {
-            Film film = LEGACY_FILMS[i];
+        for (int i = 0; i < films.length; i++) {
+            Film film = films[i];
             if (present.contains(film.ordinal())) {
                 continue;
             }
-            int name = resourceId(strings, film.codeStringId(), "string");
-            int image = resourceId(null, film.imageId(), "drawable");
+            int name = nameStringHooked
+                    ? (FILM_NAME_BASE | film.ordinal())
+                    : resourceId(strings, film.codeStringId(), "string");
+            int image;
+            try {
+                image = resourceId(null, film.imageId(), "drawable");
+            } catch (Throwable ignored) {
+                image = resourceId(null, "color_effect_new_image_none", "drawable");
+            }
+            int order = (!useAllOrder && asked == LEGACY_CATEGORY) ? LEGACY_ORDER[i] : film.order();
             list.add(create.newInstance("NORMAL", asked, film.ordinal(), name, image,
-                    asked == LEGACY_CATEGORY ? LEGACY_ORDER[i] : film.order(), film.cloudId()));
+                    order, film.cloudId()));
             added.add(film.label());
         }
         log(Log.INFO, TAG, "filter list " + asked + ": " + present.size() + " items, added "

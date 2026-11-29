@@ -2226,8 +2226,141 @@ public class ModuleMain extends XposedModule {
             }
             stripEntriesHooked = true;
             log(Log.INFO, TAG, "installed M3/M9 filter-strip entries");
+        } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            installLegacyFilterStripEntries(loader);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "cannot install M3/M9 filter-strip entries: " + t);
+        }
+    }
+
+    private void installLegacyFilterStripEntries(ClassLoader loader) {
+        try {
+            Class<?> item = Class.forName("com.android.camera.effect.t", false, loader);
+            Constructor<?> make = item.getDeclaredConstructor(String.class, int.class, int.class,
+                    int.class, int.class, int.class, int.class);
+            make.setAccessible(true);
+            Field categoryField = field(item, "a");
+            Field ordinalField = field(item, "b");
+            installLookTextHook();
+            installStripIconHooks();
+            Method getFilterInfo = Class.forName("com.android.camera.effect.r", false, loader)
+                    .getDeclaredMethod("getFilterInfo", int.class);
+            hook(getFilterInfo).intercept(chain -> {
+                Object result = chain.proceed();
+                Object cat = chain.getArg(0);
+                if (cat instanceof Integer c && (c == 2 || c == 10)
+                        && result instanceof java.util.List<?> list) {
+                    addLegacyLookEntries(list, c, make, categoryField, ordinalField);
+                }
+                return result;
+            });
+            try {
+                Class<?> comp = Class.forName("h1.t0", false, loader);
+                Method build = comp.getDeclaredMethod("h", int.class, java.util.Map.class);
+                Method getItems = comp.getMethod("getItems");
+                Class<?> data = Class.forName("com.android.camera.data.data.d", false, loader);
+                Field keyField = field(data, "n");
+                final ThreadLocal<Boolean> mergingLooks = ThreadLocal.withInitial(() -> false);
+                hook(build).intercept(chain -> {
+                    Object result = chain.proceed();
+                    try {
+                        Object mode = chain.getArg(0);
+                        java.util.Map<?, ?> cloud = (java.util.Map<?, ?>) chain.getArg(1);
+                        if (cloud == null || !cloud.containsKey(mode) || mergingLooks.get()) {
+                            return result;
+                        }
+                        java.util.List<?> built = (java.util.List<?>) getItems.invoke(chain.getThisObject());
+                        boolean hasLook = false;
+                        for (Object o : built) {
+                            Object k = keyField.get(o);
+                            if (k instanceof String s && s.matches("\\d+")) {
+                                int ord = (int) (Long.parseLong(s) & 0xFFFF);
+                                if (ord == LOOK_M3 || ord == LOOK_M9 || ord == LOOK_M10R) {
+                                    hasLook = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!hasLook) {
+                            mergingLooks.set(true);
+                            try {
+                                Object self = chain.getThisObject();
+                                java.util.List<Object> merged = new java.util.ArrayList<>(built);
+                                java.util.Map<Object, Object> local = new java.util.concurrent.ConcurrentHashMap<>(cloud);
+                                local.remove(mode);
+                                build.invoke(self, mode, local);
+                                for (Object o : (java.util.List<?>) getItems.invoke(self)) {
+                                    Object k = keyField.get(o);
+                                    if (k instanceof String s && s.matches("\\d+")) {
+                                        int ord = (int) (Long.parseLong(s) & 0xFFFF);
+                                        if (ord == LOOK_M3 || ord == LOOK_M9 || ord == LOOK_M10R) {
+                                            merged.add(o);
+                                        }
+                                    }
+                                }
+                                Field mItemsField = null;
+                                for (Class<?> c = self.getClass(); c != null; c = c.getSuperclass()) {
+                                    try {
+                                        mItemsField = c.getDeclaredField("mItems");
+                                        mItemsField.setAccessible(true);
+                                        break;
+                                    } catch (NoSuchFieldException ignored2) {
+                                    }
+                                }
+                                if (mItemsField != null) {
+                                    mItemsField.set(self, merged);
+                                }
+                            } finally {
+                                mergingLooks.set(false);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        log(Log.WARN, TAG, "strip: 6.1 cloud merge failed: " + t);
+                    }
+                    return result;
+                });
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "strip: no 6.1 filter component hook: " + t);
+            }
+            stripEntriesHooked = true;
+            log(Log.INFO, TAG, "installed M3/M9/M10R 6.1 filter-strip entries");
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "cannot install M3/M9/M10R 6.1 filter-strip entries: " + t);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void addLegacyLookEntries(java.util.List<?> raw, int cat, Constructor<?> make,
+                                      Field categoryField, Field ordinalField) throws Exception {
+        java.util.List<Object> list = (java.util.List<Object>) raw;
+        boolean hasM3 = false;
+        boolean hasM9 = false;
+        boolean hasM10R = false;
+        for (Object entry : list) {
+            if (categoryField.getInt(entry) == cat) {
+                int ord = ordinalField.getInt(entry);
+                hasM3 |= ord == LOOK_M3;
+                hasM9 |= ord == LOOK_M9;
+                hasM10R |= ord == LOOK_M10R;
+            }
+        }
+        int icon = 0;
+        if (currentApplication() != null) {
+            icon = currentApplication().getResources().getIdentifier(
+                    "master_filter_color_monochrome_mm", "drawable", CAMERA_PACKAGE);
+            if (icon == 0) {
+                icon = currentApplication().getResources().getIdentifier(
+                        "color_effect_new_image_none", "drawable", CAMERA_PACKAGE);
+            }
+        }
+        if (!hasM3) {
+            list.add(make.newInstance("NORMAL", cat, LOOK_M3, LOOK_TEXT_BASE + 1, icon, 100, 0));
+        }
+        if (!hasM9) {
+            list.add(make.newInstance("NORMAL", cat, LOOK_M9, LOOK_TEXT_BASE + 2, icon, 101, 0));
+        }
+        if (!hasM10R && m10rEnabled()) {
+            list.add(make.newInstance("NORMAL", cat, LOOK_M10R, LOOK_TEXT_BASE + 3, icon, 102, 0));
         }
     }
 
@@ -2471,8 +2604,69 @@ public class ModuleMain extends XposedModule {
                 return result;
             });
             log(Log.INFO, TAG, "installed M3/M9 look names (lut_m3, lut_m9)");
+        } catch (ClassNotFoundException ignored) {
+            installLegacyLookLutHooks(loader);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "cannot install M3/M9 look names: " + t);
+        }
+    }
+
+    private void installLegacyLookLutHooks(ClassLoader loader) {
+        try {
+            Class<?> bean = Class.forName("w2.c", false, loader);
+            Method resolve = Class.forName("com.android.camera.effect.u", false, loader)
+                    .getDeclaredMethod("c", int.class, int.class);
+            Constructor<?> make = bean.getDeclaredConstructor(String.class, int.class, int.class,
+                    float[].class);
+            make.setAccessible(true);
+            Field idField = field(bean, "i");
+            Field degreeField = field(bean, "k");
+            Field paramsField = field(bean, "l");
+            Field nameField = field(bean, "j");
+            hook(resolve).intercept(chain -> {
+                Object result = chain.proceed();
+                int id = (Integer) chain.getArg(0);
+                int ordinal = id & 0xFFFF;
+                String name = ordinal == LOOK_M3 ? "lut_m3"
+                        : ordinal == LOOK_M9 ? "lut_m9"
+                        : ordinal == LOOK_M10R ? "lut_m10r" : null;
+                if (name == null || result == null) {
+                    return result;
+                }
+                ACTIVE_LOOK = ordinal;
+                ACTIVE_LOOK_AT = System.currentTimeMillis();
+                log(Log.INFO, TAG, "look resolve 6.1: id=" + id + " ordinal=" + ordinal
+                        + " name=" + name);
+                writeLegendStyle(ordinal == LOOK_M3 ? 2 : ordinal == LOOK_M10R ? 3 : 1);
+                return make.newInstance(name, idField.getInt(result), degreeField.getInt(result),
+                        (float[]) paramsField.get(result));
+            });
+            hook(bean.getDeclaredMethod("c", android.content.Context.class)).intercept(chain -> {
+                Object result = chain.proceed();
+                try {
+                    Object self = chain.getThisObject();
+                    String lookName = (String) nameField.get(self);
+                    if (!"lut_m3".equals(lookName) && !"lut_m9".equals(lookName)
+                            && !"lut_m10r".equals(lookName)) {
+                        return result;
+                    }
+                    ensureLookFile(lookName);
+                    android.graphics.Bitmap bm = freshLookBitmap(lookName);
+                    if (bm != null) {
+                        if (PREVIEW_LOGGED.add("bean:" + lookName)) {
+                            log(Log.INFO, TAG, "look bitmap 6.1 " + lookName + " -> "
+                                    + bm.getWidth() + "x" + bm.getHeight());
+                        }
+                        return bm;
+                    }
+                } catch (Throwable t) {
+                    log(Log.WARN, TAG, "look bitmap substitution failed: " + t);
+                }
+                return result;
+            });
+            log(Log.INFO, TAG, "installed M3/M9/M10R 6.1 look names (lut_m3, lut_m9, lut_m10r)");
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "cannot install M3/M9/M10R 6.1 look names: " + t);
         }
     }
 
@@ -2482,7 +2676,12 @@ public class ModuleMain extends XposedModule {
     // those two names.
     private void installPreviewLutHook(ClassLoader loader) {
         try {
-            Class<?> loaderClass = Class.forName("Xu.g", false, loader);
+            Class<?> loaderClass;
+            try {
+                loaderClass = Class.forName("Xu.g", false, loader);
+            } catch (ClassNotFoundException ignored) {
+                loaderClass = Class.forName("xo.g", false, loader);
+            }
             Method fromRaw = loaderClass.getDeclaredMethod("b",
                     android.content.Context.class, String.class);
             Method fromFile = loaderClass.getDeclaredMethod("a", String.class);
@@ -2524,11 +2723,19 @@ public class ModuleMain extends XposedModule {
 
     private void installFilterSelectHook(ClassLoader loader) {
         try {
-            Class<?> ec = Class.forName("com.xiaomi.camera.effect.EffectController",
-                    false, loader);
-            Method setEffect = ec.getDeclaredMethod("e0", int.class, int.class);
-            EFFECT_CONTROLLER_GET = ec.getDeclaredMethod("u");
-            EFFECT_CONTROLLER_FILTER = ec.getDeclaredField("h");
+            Class<?> ec;
+            Method setEffect;
+            try {
+                ec = Class.forName("com.xiaomi.camera.effect.EffectController", false, loader);
+                setEffect = ec.getDeclaredMethod("e0", int.class, int.class);
+                EFFECT_CONTROLLER_GET = ec.getDeclaredMethod("u");
+                EFFECT_CONTROLLER_FILTER = ec.getDeclaredField("h");
+            } catch (ClassNotFoundException ignored) {
+                ec = Class.forName("com.android.camera.effect.r", false, loader);
+                setEffect = ec.getDeclaredMethod("setEffect", int.class, int.class);
+                EFFECT_CONTROLLER_GET = ec.getDeclaredMethod("getInstance");
+                EFFECT_CONTROLLER_FILTER = ec.getDeclaredField("mEffectId");
+            }
             EFFECT_CONTROLLER_FILTER.setAccessible(true);
             hook(setEffect).intercept(chain -> {
                 int id = (Integer) chain.getArg(0);
