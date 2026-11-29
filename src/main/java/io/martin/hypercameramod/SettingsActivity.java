@@ -19,6 +19,8 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String CAMERA_PACKAGE = "com.android.camera";
     private static final String GALLERY_PACKAGE = "com.miui.gallery";
     private static final String MEDIA_EDITOR_PACKAGE = "com.miui.mediaeditor";
+    private static final String GALLERY_CAPABILITIES_CACHE =
+            "/data/data/com.miui.gallery/shared_prefs/media_editor_capabilities.xml";
     private static final String LAUNCHER_ALIAS = "io.martin.hypercameramod.LauncherAlias";
 
     // The camera process reads these through libxposed remote preferences.
@@ -51,6 +53,8 @@ public class SettingsActivity extends AppCompatActivity {
             (prefs, key) -> {
                 if (LEGEND_CLOUD_MODE_KEY.equals(key)) {
                     pushStringPreference(key, prefs.getString(key, LEGEND_CLOUD_MODE_DEFAULT));
+                    Toast.makeText(this, "Tap Force Stop Gallery & Editor in menu to apply.",
+                            Toast.LENGTH_SHORT).show();
                     return;
                 }
                 for (int i = 0; i < SETTING_KEYS.length; i++) {
@@ -275,7 +279,8 @@ public class SettingsActivity extends AppCompatActivity {
             try {
                 Process process = new ProcessBuilder("su", "-c",
                         "am force-stop " + MEDIA_EDITOR_PACKAGE
-                                + " && am force-stop " + GALLERY_PACKAGE)
+                                + " && am force-stop " + GALLERY_PACKAGE
+                                + " && rm -f " + GALLERY_CAPABILITIES_CACHE)
                         .redirectErrorStream(true)
                         .start();
                 stopped = process.waitFor() == 0;
@@ -288,7 +293,7 @@ public class SettingsActivity extends AppCompatActivity {
             final boolean ok = stopped;
             final String why = reason;
             runOnUiThread(() -> Toast.makeText(this,
-                    ok ? "Gallery & Media Editor stopped."
+                    ok ? "Gallery & Media Editor stopped (capability cache cleared)."
                             : "Could not stop Gallery & Media Editor. Grant root to HyperCameraMod or stop them from App info."
                                     + (why == null ? "" : "\n" + why),
                     Toast.LENGTH_LONG).show());

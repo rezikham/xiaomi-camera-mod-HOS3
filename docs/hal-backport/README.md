@@ -115,3 +115,6 @@ Evidence conventions:
 | [20-camera-5.3-filters.md](20-camera-5.3-filters.md) | Camera 5.3 filter/LUT extraction |
 | [21-film-filters-5.3-vs-later.md](21-film-filters-5.3-vs-later.md) | 5.3 film filters vs HyperCameraMod, 6.7 and 6.8 |
 | [22-all-film-filters.md](22-all-film-filters.md) | Exposing all 12 film filters with version detection, reuse and code names |
+| [27-18pm-palette-and-essential-re.md](27-18pm-palette-and-essential-re.md) | 18 Pro Max Palette, Parameters, and Essential Moments RE (`lux_idx`, M3 OpenCL, M10R) |
+| [28-18pm-photo-archive-exif-xmp.md](28-18pm-photo-archive-exif-xmp.md) | 18 Pro photo archive EXIF, MakerNote V2 (`M10R`), and `ReEditDataBeanMsg` forensics |
+| [29-gallery-mediaeditor-legend-ui.md](29-gallery-mediaeditor-legend-ui.md) | Gallery capability cache, `Leica Essential` vs `Essential Moment` UI toggle, `rt.a.g()`, and M3/M9/M10R rendering |

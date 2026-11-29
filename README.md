@@ -143,7 +143,7 @@ Open **HyperCameraMod** from the app drawer or from the module's entry in LSPose
 | Extra Film Filters | on | Exposes all 12 film filters (600F through KG200). A filter the camera already has is reused and its name is changed to the film code instead of adding a duplicate. |
 | Original Portrait Style | on (17 Ultra / 18 Pro Max), off (14 Ultra) | Shows Original in the Portrait style picker. On 14 Ultra uses software post-capture (depth map + bokeh renderer). |
 | Moment App Pipeline (M3/M9) | off | Enables real M3/M9 post-capture processing via Moment App parametric filter + Monopan grain. |
-| Media Editor Cloud UI | Essential Moment (`xm`) | Selects the cloud edit UI in `com.miui.mediaeditor`: **Essential Moment (18 Pro)** (`xm`), **Leica Essential (Leica Edition)** (`leica`), or **Off (stock)** (`off`). |
+| Media Editor Cloud UI | Essential Moment (`xm`) | Selects the cloud edit UI in `com.miui.mediaeditor`: **Essential Moment (18 Pro)** (`xm`), **Leica Essential (Leica Edition)** (`leica`, also enables 17U `LCC` filters/watermarks via `rt.a.g()`), or **Off (stock)** (`off`). Use **Force Stop Gallery & Editor** in the menu to clear Gallery's `media_editor_capabilities.xml` cache and apply immediately. |
 
 The toolbar has **Force Stop Camera** (root required; grant it in Magisk/KernelSU/APatch). The overflow menu has **Hide launcher icon**, which removes the app icon while keeping the settings reachable from LSPosed/Vector. After changing a toggle, force-stop Camera and open it again.
 

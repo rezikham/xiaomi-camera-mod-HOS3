@@ -84,6 +84,7 @@ final class LegendCloudHooks {
         hookXmLegendGate(wantXm);
         if (wantLeica) {
             hookLeicaRecentTasksRegistration();
+            hookLeicaNezhaFlag();
         }
     }
 
@@ -332,6 +333,40 @@ final class LegendCloudHooks {
             }
         }
         warn("no matching recent-tasks profile found for LEICA mode");
+    }
+
+    /**
+     * Hooks {@code rt.a.g()} (MediaEditor's {@code isLeicaNezha()} check:
+     * {@code Build.DEVICE == "nezha" && ro.theme_customize == "LCC"}) when {@code LEICA_ESSENTIAL}
+     * mode is active, enabling 17U LCC filters/watermarks and {@code deviceType = 1} in
+     * {@code LegendCloudManager}.
+     */
+    private void hookLeicaNezhaFlag() {
+        try {
+            Class<?> cls = Class.forName("rt.a", false, loader);
+            cls.getDeclaredField("G");
+            String[] requiredBooleans = {"g", "a", "b", "h", "i"};
+            Method gMethod = null;
+            for (String name : requiredBooleans) {
+                Method m = cls.getDeclaredMethod(name);
+                if (!Modifier.isStatic(m.getModifiers()) || m.getReturnType() != boolean.class) {
+                    warn("rt.a." + name + "() has unexpected signature");
+                    return;
+                }
+                if ("g".equals(name)) {
+                    gMethod = m;
+                }
+            }
+            if (gMethod == null) {
+                return;
+            }
+            installProtective(gMethod, chain -> Boolean.TRUE);
+            info("hooked rt.a.g() -> true (17U LCC filters/watermarks & deviceType=1)");
+        } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException e) {
+            warn("rt.a.g() not matched on this MediaEditor build");
+        } catch (Throwable t) {
+            error("failed to hook rt.a.g()", t);
+        }
     }
 
     private static Field findConcurrentMapField(Class<?> cls) {
