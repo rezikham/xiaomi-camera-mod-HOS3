@@ -47,7 +47,7 @@ Reverse-engineering analysis of how `com.miui.gallery` (`MIUIGallery.apk` `5.4.2
 | Component | **17U Leica Edition (`h.LEICA`, ordinal `0`)** | **18PM / 17U Standard (`h.XM_LEGEND`, ordinal `1`)** |
 |---|---|---|
 | **`h$a.a()` condition** | `!ft.t.a()` (18P) / `!ft.s.a()` (17U) | `ft.t.a()` (18P) / `ft.s.a()` (17U): `Build.DEVICE ∈ {"madrid", "hongkong", "nezha"} && !rt.a.g() && isCnRegion()` |
-| **Gallery button (`libapp.so`)** | `Leica Essential` (`is_legend_available = true`) | `Essential Moment` (`is_xm_legend_available = true`) |
+| **Gallery button (`libapp.so`)** | `Leica Essential` (`SpecialType.essentialPhoto`, gated on `is_legend_available`) | `Essential Moment` (`SpecialType.xiaomiEssential`, gated on `is_xm_legend_available`) |
 | **Fragment (18P `2.10.40.7`)** | `zv.m` (`activity_legendary.xml`) | `zv.r` (`activity_legendary_mi.xml`) |
 | **Fragment (17U `2.10.43.0.6`)** | `xv.o` (`activity_legendary.xml`) | `xv.t` (`activity_legendary_mi.xml`) |
 | **Mode / lens UI** | `R.id.legend_mode_icon` (`zv.m.p1(e)`) + `R.id.legend_summicron_35_icon` (`zv.m.n1(a)`) | `HdrDimMarqueeTextView` (`R.id.title`) + AI-Points bar (`FloatingImageView`, `GradientProgressBar`) |
@@ -106,11 +106,12 @@ Reverse-engineering analysis of how `com.miui.gallery` (`MIUIGallery.apk` `5.4.2
 
 - **Implementation:**
   - [LegendCloudHooks.java](../../src/main/java/io/martin/hypercameramod/LegendCloudHooks.java) hooks `MediaEditorProviderForGallery.call` (always preserving `method_is_refocus_support -> false` for 14U Portrait refocus), `com.miui.mediaeditor.legendary.h$a.a()`, `ft.s` / `ft.t`, `fw.d.a()` / `hw.d.a()` (`LEGENDARY` recent-tasks tab), and `rt.a.g()` (when `LEICA_ESSENTIAL` is active).
+  - **Why both `method_is_legend_available` and `method_is_xm_legend_available` must be `true` when active (`mode != OFF`):** 18PM Flutter `MIUIGallery` maps MakerNote V2 captures (written by `ExifUtils.finalizeLegend()` for M3/M9/M10R) to `SpecialType.xiaomiEssential` and blocks taps if `is_xm_legend_available` is `false`, while V1-only (`0x88b0`) captures map to `SpecialType.essentialPhoto` gated on `is_legend_available`. Setting both flags to `true` makes all Essential capsules clickable in Gallery regardless of tag version, while `h$a.a()`, `ft.t.a()`, `hw.d.a()`, and `rt.a.g()` independently control whether `LegendaryActivity` opens in 17U `Leica Essential` (`h.LEICA`, `zv.m`) or 18PM `Essential Moment` (`h.XM_LEGEND`, `zv.r`).
   - Mode resolution order: `debug.hyperlegend.mode` (`xm` | `leica` | `off`) → remote preference `legend_cloud_mode` → default `xm`.
   - [SettingsActivity.java](../../src/main/java/io/martin/hypercameramod/SettingsActivity.java) exposes **Media Editor Cloud UI** and **Force Stop Gallery & Editor**, which stops both packages before deleting `/data/data/com.miui.gallery/shared_prefs/media_editor_capabilities.xml`.
 - **On-device verification (`aurora` / `1c4e4dec`, `MIUIGallery` `5.4.2.23-0920-cn`, `MiMediaEditor` `2.10.40.7`):**
   - `leica` mode (`LEICA_ESSENTIAL`):
     - Logcat confirmed `legend-cloud: hooked MediaEditorProviderForGallery.call`, `legend-cloud: hooked com.miui.mediaeditor.legendary.h$a.a() -> LEICA`, `legend-cloud: hooked ft.t.a() -> false`, `legend-cloud: hooked hw.d.a() for LEICA recent-tasks (18P-2.10.40.7)`, `legend-cloud: registered LEGENDARY recent-tasks tab (18P-2.10.40.7)`, `legend-cloud: hooked rt.a.g() -> true (17U LCC filters/watermarks & deviceType=1)`, and `MediaEditor portrait refocus enabled (jt.a.a = haotian)`.
-    - After clearing `media_editor_capabilities.xml` and opening a photo in `com.miui.gallery`, Gallery regenerated the cache with `is_legend_available="true"` and `is_xm_legend_available="false"`.
+    - After clearing `media_editor_capabilities.xml` and opening a photo in `com.miui.gallery`, Gallery regenerated the cache with both `is_legend_available="true"` and `is_xm_legend_available="true"`. Tapping the Essential capsule on both M9 and M10R photos launched `LegendaryActivity` in 17U `Leica Essential` (`zv.m`) UI.
   - `xm` mode (`ESSENTIAL_MOMENT`):
-    - After setting `debug.hyperlegend.mode xm`, clearing `media_editor_capabilities.xml`, and opening a photo in `com.miui.gallery`, Gallery regenerated the cache with `is_xm_legend_available="true"` and `is_legend_available="false"`.
+    - After setting `debug.hyperlegend.mode xm`, clearing `media_editor_capabilities.xml`, and opening a photo in `com.miui.gallery`, Gallery regenerated the cache with both `is_legend_available="true"` and `is_xm_legend_available="true"`, and tapping the capsule launched `LegendaryActivity` in 18PM `Essential Moment` (`zv.r`) UI.

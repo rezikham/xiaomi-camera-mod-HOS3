@@ -925,7 +925,7 @@ public class ModuleMain extends XposedModule {
                     return;
                 }
                 long age = android.os.SystemClock.elapsedRealtime() - lastLegendTime;
-                if (latest == 0 && essentialModeActive()) {
+                if ((latest == 0 || age > ESSENTIAL_LEGEND_FRESH_MS) && essentialModeActive()) {
                     // The 14 Ultra's Essential mode does not put legendMode into the request
                     // (the HAL has no Legendary plugin), but the camera still stores the
                     // selected style in pref_legendary_mode_key. In this mode the style is

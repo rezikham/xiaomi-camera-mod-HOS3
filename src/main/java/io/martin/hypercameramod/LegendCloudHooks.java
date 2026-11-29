@@ -154,11 +154,16 @@ final class LegendCloudHooks {
 
     /**
      * Unobfuscated ContentProvider queried by MIUIGallery to decide Portrait refocus routing and
-     * whether to show the Leica Essential or Essential Moment cloud edit entry point.
+     * whether Essential capsules are clickable.
+     *
+     * <p>18PM Flutter Gallery maps MakerNote V2 captures to {@code SpecialType.xiaomiEssential}
+     * (gated on {@code method_is_xm_legend_available}) and V1-only captures to
+     * {@code SpecialType.essentialPhoto} (gated on {@code method_is_legend_available}). Because
+     * {@code ExifUtils.finalizeLegend()} writes both V1 and MakerNote V2 tags, both capability
+     * flags must be {@code true} whenever {@code activeMode != Mode.OFF}; {@code LegendaryActivity}
+     * selects its actual UI ({@code LEICA} vs {@code XM_LEGEND}) independently via {@code h$a.a()}.
      */
     private void hookGalleryProvider(Mode activeMode) {
-        boolean wantXm = activeMode == Mode.ESSENTIAL_MOMENT;
-        boolean wantLeica = activeMode == Mode.LEICA_ESSENTIAL;
         try {
             Class<?> provider = Class.forName(
                     "com.miui.mediaeditor.provider.MediaEditorProviderForGallery", false, loader);
@@ -174,14 +179,13 @@ final class LegendCloudHooks {
                     // claim refocus, then routes to ExtraPhoto (the stock 14U path).
                     bundle.putBoolean(KEY_COMMON_IS_SUPPORT, false);
                 } else if (activeMode != Mode.OFF) {
-                    if (METHOD_IS_LEGEND_AVAILABLE.equals(method)) {
-                        bundle.putBoolean(KEY_COMMON_IS_AVAILABLE, wantLeica);
-                    } else if (METHOD_IS_XM_LEGEND_AVAILABLE.equals(method)) {
-                        bundle.putBoolean(KEY_COMMON_IS_AVAILABLE, wantXm);
+                    if (METHOD_IS_LEGEND_AVAILABLE.equals(method)
+                            || METHOD_IS_XM_LEGEND_AVAILABLE.equals(method)) {
+                        bundle.putBoolean(KEY_COMMON_IS_AVAILABLE, true);
                     } else if (bundle.containsKey(METHOD_IS_LEGEND_AVAILABLE)
                             || bundle.containsKey(METHOD_IS_XM_LEGEND_AVAILABLE)) {
-                        bundle.putBoolean(METHOD_IS_LEGEND_AVAILABLE, wantLeica);
-                        bundle.putBoolean(METHOD_IS_XM_LEGEND_AVAILABLE, wantXm);
+                        bundle.putBoolean(METHOD_IS_LEGEND_AVAILABLE, true);
+                        bundle.putBoolean(METHOD_IS_XM_LEGEND_AVAILABLE, true);
                     }
                 }
                 return bundle;
