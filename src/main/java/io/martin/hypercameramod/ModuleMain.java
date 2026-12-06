@@ -168,6 +168,8 @@ public class ModuleMain extends XposedModule {
     private volatile boolean apkVersionCheckHooked;
     private volatile boolean cvTypeSupportHooked;
     private volatile boolean portraitZoomHooked;
+    private volatile boolean thorDeviceFeatureHooked;
+    private volatile boolean thorIshtarOverridesHooked;
     // -1 = not read yet, 0 = off, 1 = on. Read once per Camera process.
     private volatile int originalPortraitState = -1;
     // LUT files staged to /data/vendor/camera/ on first M3/M9 selection.
@@ -216,6 +218,7 @@ public class ModuleMain extends XposedModule {
         }
         log(Log.INFO, TAG, "HAL capabilities: " + HalCapabilities.summary());
         installPropertyHook();
+        installThorDeviceFeatureHook(loader);
         installThemeHook(loader);
         installTabHook();
         installModeListHook(loader);
@@ -3532,11 +3535,242 @@ public class ModuleMain extends XposedModule {
         }
     }
 
-    // Xiaomi 12S Ultra (thor) Dual Bokeh HAL (cameraId 4: cam0 + cam2) fails
+    // Xiaomi 12S Ultra (thor) was dropped from Camera 6.7+, causing Dw.a.m() to fail
+    // Class.forName("com.mi.device.Thor") and fall back to Common (single rear cam).
+    // Note: eg.c.a(String) can be AOT-inlined into Dw.a.m(), so resolve Ishtar directly,
+    // install Thor overrides, pre-populate Dw.a.b/a/c, and hook Dw.a.m().
+    private void installThorDeviceFeatureHook(ClassLoader loader) {
+        if (thorDeviceFeatureHooked || !"thor".equalsIgnoreCase(android.os.Build.DEVICE)) {
+            return;
+        }
+        try {
+            Class<?> clsLoader = loader.loadClass("eg.c");
+            Method egCA = clsLoader.getDeclaredMethod("a", String.class);
+            if (!java.lang.reflect.Modifier.isStatic(egCA.getModifiers())
+                    || egCA.getReturnType() != Class.class) {
+                return;
+            }
+            try {
+                egCA.invoke(null, "com.mi.device.Thor");
+                thorDeviceFeatureHooked = true;
+                return; // Stock Camera (e.g. 6.1) already has Thor; nothing to do.
+            } catch (java.lang.reflect.InvocationTargetException ite) {
+                if (!(ite.getCause() instanceof ClassNotFoundException)) {
+                    throw ite;
+                }
+            }
+
+            Class<?> ishtar = (Class<?>) egCA.invoke(null, "com.mi.device.Ishtar");
+            installThorIshtarOverrides(ishtar);
+            Object ishtarInstance = ishtar.getDeclaredConstructor().newInstance();
+
+            Class<?> dwA = loader.loadClass("Dw.a");
+            Field fA = dwA.getDeclaredField("a");
+            Field fB = dwA.getDeclaredField("b");
+            Field fC = dwA.getDeclaredField("c");
+            if (fA.getType() != Boolean.class
+                    || !fB.getType().isAssignableFrom(ishtar)
+                    || fC.getType() != String.class) {
+                log(Log.WARN, TAG, "unexpected Dw.a field types");
+                return;
+            }
+            fA.setAccessible(true);
+            fB.setAccessible(true);
+            fC.setAccessible(true);
+            Object prev = fB.get(null);
+            fB.set(null, ishtarInstance);
+            fA.set(null, Boolean.FALSE);
+            fC.set(null, "thor");
+
+            Method dwAM = dwA.getDeclaredMethod("m");
+            if (java.lang.reflect.Modifier.isStatic(dwAM.getModifiers())
+                    && dwAM.getReturnType() == fB.getType()) {
+                hook(dwAM).intercept(chain -> ishtarInstance);
+            }
+
+            try {
+                Method setUseCase = android.hardware.camera2.params.OutputConfiguration.class
+                        .getDeclaredMethod("setStreamUseCase", long.class);
+                hook(setUseCase).intercept(chain -> {
+                    Object arg = chain.getArg(0);
+                    if (arg instanceof Long && ((Long) arg) != 0L) {
+                        return null;
+                    }
+                    return chain.proceed();
+                });
+                log(Log.INFO, TAG, "hooked OutputConfiguration.setStreamUseCase (HIDL 3.5 compat on thor)");
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "could not hook OutputConfiguration.setStreamUseCase: " + t);
+            }
+
+            thorDeviceFeatureHooked = true;
+            log(Log.INFO, TAG, "injected Thor->Ishtar into Dw.a.b (prev=" + prev
+                    + ", cls=" + ishtar.getName() + ")");
+        } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException ignored) {
+            // Only present in Camera 6.7 builds with this obfuscation
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "could not inject Thor->Ishtar device feature: " + t);
+        }
+    }
+
+    private synchronized void installThorIshtarOverrides(Class<?> ishtar) {
+        if (thorIshtarOverridesHooked) {
+            return;
+        }
+        try {
+            Method o1 = ishtar.getDeclaredMethod("O1");
+            Method k1 = ishtar.getDeclaredMethod("K1");
+            if (o1.getReturnType() != int.class
+                    || k1.getReturnType() != android.util.SparseArray.class) {
+                log(Log.WARN, TAG, "unexpected Ishtar method signatures on " + ishtar.getName());
+                return;
+            }
+        } catch (NoSuchMethodException e) {
+            log(Log.WARN, TAG, "missing Ishtar anchor methods on " + ishtar.getName() + ": " + e);
+            return;
+        }
+
+        int hookedCount = 0;
+
+        try {
+            Method o1 = ishtar.getDeclaredMethod("O1");
+            if (o1.getReturnType() == int.class) {
+                hook(o1).intercept(chain -> 3);
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method k1 = ishtar.getDeclaredMethod("K1");
+            if (k1.getReturnType() == android.util.SparseArray.class) {
+                hook(k1).intercept(chain -> {
+                    android.util.SparseArray<Float[]> dots = new android.util.SparseArray<>(6);
+                    dots.put(163, new Float[]{0.5f, 1.0f, 2.0f, 5.0f});
+                    dots.put(162, new Float[]{0.5f, 1.0f, 2.0f, 5.0f});
+                    dots.put(175, new Float[]{0.5f, 1.0f, 5.0f});
+                    dots.put(173, new Float[]{0.5f, 1.0f, 5.0f});
+                    dots.put(172, new Float[]{0.5f, 1.0f, 5.0f});
+                    dots.put(171, new Float[]{1.0f, 2.0f});
+                    return dots;
+                });
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method r1 = ishtar.getDeclaredMethod("R1");
+            if (r1.getReturnType() == android.util.SparseArray.class) {
+                hook(r1).intercept(chain -> {
+                    android.util.SparseArray<android.util.SparseArray<Float[]>> sliders =
+                            new android.util.SparseArray<>(2);
+                    android.util.SparseArray<Float[]> photo = new android.util.SparseArray<>(1);
+                    photo.put(0, new Float[]{0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 120.0f});
+                    android.util.SparseArray<Float[]> video = new android.util.SparseArray<>(1);
+                    video.put(0, new Float[]{0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 15.0f});
+                    sliders.put(163, photo);
+                    sliders.put(162, video);
+                    return sliders;
+                });
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method i0 = ishtar.getDeclaredMethod("I0");
+            if (i0.getReturnType() == android.util.SparseArray.class) {
+                hook(i0).intercept(chain -> {
+                    android.util.SparseArray<Float[]> stops = new android.util.SparseArray<>(2);
+                    stops.put(163, new Float[]{
+                            0.5f, 1.0f, 1.2f, 1.5f, 2.0f, 5.0f, 10.0f, 30.0f, 60.0f, 120.0f
+                    });
+                    stops.put(171, new Float[]{1.0f, 2.0f});
+                    return stops;
+                });
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method q1 = ishtar.getDeclaredMethod("Q1");
+            if (java.util.Map.class.isAssignableFrom(q1.getReturnType())) {
+                hook(q1).intercept(chain -> {
+                    java.util.Map<Integer, android.util.SparseArray<String[]>> map =
+                            new java.util.HashMap<>(1);
+                    android.util.SparseArray<String[]> photo = new android.util.SparseArray<>(2);
+                    photo.put(1, new String[]{"1.0", "28mm", "35mm"});
+                    photo.put(3, new String[]{"5.0", "10"});
+                    map.put(163, photo);
+                    return map;
+                });
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method e = ishtar.getDeclaredMethod("e");
+            if (e.getReturnType() == android.util.SparseArray.class) {
+                hook(e).intercept(chain -> {
+                    android.util.SparseArray<String[]> watermark = new android.util.SparseArray<>(1);
+                    watermark.put(0, new String[]{"XIAOMI", "12S Ultra"});
+                    return watermark;
+                });
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method f1 = ishtar.getDeclaredMethod("f1");
+            if (f1.getReturnType() == String.class) {
+                hook(f1).intercept(chain -> "1:8000x6000");
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method e1 = ishtar.getDeclaredMethod("e1");
+            if (e1.getReturnType() == String.class) {
+                hook(e1).intercept(chain -> "1:8000x6000");
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method b1 = ishtar.getDeclaredMethod("b1");
+            if (b1.getReturnType() == String.class) {
+                hook(b1).intercept(chain -> "");
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Method t1 = ishtar.getDeclaredMethod("t1");
+            if (t1.getReturnType() == android.util.SparseArray.class) {
+                hook(t1).intercept(chain -> null);
+                hookedCount++;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        thorIshtarOverridesHooked = true;
+        log(Log.INFO, TAG, "installed " + hookedCount + " Thor overrides on " + ishtar.getName());
+    }
+
+    // Xiaomi 12S Ultra (thor) Dual Bokeh HAL (cameraId 4: role 61/63) fails
     // UpdateMasterIndexForBokeh() on frame 0 when CONTROL_ZOOM_RATIO > 1.0, or
     // when Full body mode (BOKEH_ROLE 63) receives zoomRatio > 1.0.
     // Force SCALER_CROP_REGION instead of CONTROL_ZOOM_RATIO on cameraId 4 for
     // close-up (2x), and force zoomRatio 1.0f when ultra-wide bokeh is enabled.
+    // cameraId 4 is ALSO shared by Photo/Video SAT (role 60/62), so the g5 and
+    // face-box overrides MUST only apply in MODE_PORTRAIT (171).
     private void installPortraitZoomHook(ClassLoader loader) {
         if (portraitZoomHooked || !"thor".equalsIgnoreCase(android.os.Build.DEVICE)) {
             return;
@@ -3551,7 +3785,8 @@ public class ModuleMain extends XposedModule {
             }
             hook(g5).intercept(chain -> {
                 Object arg = chain.getArg(0);
-                if (arg != null && ((Integer) k.invoke(null, arg)) == 4) {
+                if (currentModuleId == MODE_PORTRAIT
+                        && arg != null && ((Integer) k.invoke(null, arg)) == 4) {
                     return false;
                 }
                 return chain.proceed();
@@ -3583,6 +3818,9 @@ public class ModuleMain extends XposedModule {
                 java.lang.reflect.Field modRefField = faceCb.getDeclaredField("a");
                 modRefField.setAccessible(true);
                 hook(onFace).intercept(chain -> {
+                    if (currentModuleId != MODE_PORTRAIT) {
+                        return chain.proceed();
+                    }
                     Object self = chain.getThisObject();
                     Object refObj = self != null ? modRefField.get(self) : null;
                     Object mod = refObj instanceof java.lang.ref.WeakReference
