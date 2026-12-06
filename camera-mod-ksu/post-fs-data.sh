@@ -45,4 +45,18 @@ if [ "$DEV" != "ishtar" ] && [ "$DEV" != "shennong" ]; then
     resetprop -n camera.debug.mivi3.output.jpeg true
 fi
 
+# Xiaomi 13 Ultra (ishtar): mount patched com.qti.chi.override.so for native Original Photo
+if [ "$DEV" = "ishtar" ]; then
+    ISHTAR_CHI="$MODDIR/data/ishtar/com.qti.chi.override.so"
+    ISHTAR_DST="/odm/lib64/hw/com.qti.chi.override.so"
+    if [ -f "$ISHTAR_CHI" ] && [ -f "$ISHTAR_DST" ]; then
+        chcon u:object_r:vendor_file:s0 "$ISHTAR_CHI" 2>/dev/null
+        if ! grep -q " $ISHTAR_DST " /proc/mounts; then
+            mount --bind "$ISHTAR_CHI" "$ISHTAR_DST"
+        fi
+        log -t HyperCameraMod "post-fs-data: mounted ishtar Original Photo HAL fix"
+    fi
+    resetprop -n camera.feature.ishtar_original_photo 1
+fi
+
 log -t HyperCameraMod "post-fs-data: LUT stage complete (no libraries mounted)"

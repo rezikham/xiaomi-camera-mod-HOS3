@@ -35,6 +35,9 @@ DEV=$(getprop ro.product.device)
 if [ "$DEV" != "ishtar" ] && [ "$DEV" != "shennong" ]; then
     setprop camera.debug.mivi3.output.jpeg true
 fi
+if [ "$DEV" = "ishtar" ]; then
+    resetprop -n camera.feature.ishtar_original_photo 1
+fi
 
 log -t HyperCameraMod "service: LUT stage complete"
 
