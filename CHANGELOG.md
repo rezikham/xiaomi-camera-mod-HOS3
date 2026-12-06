@@ -2,7 +2,7 @@
 
 All notable changes to HyperCameraMod. The module follows a simple scheme: stable releases are tagged `v<version>`, development builds are published as the `CI-Release` pre-release.
 
-## [1.3.0-412] - 2026-12-07
+## [1.3.1-412] - 2026-12-07
 
 ### Fixed
 
