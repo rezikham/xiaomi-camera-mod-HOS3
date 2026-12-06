@@ -117,4 +117,4 @@ Evidence conventions:
 | [22-all-film-filters.md](22-all-film-filters.md) | Exposing all 12 film filters with version detection, reuse and code names |
 | [27-18pm-palette-and-essential-re.md](27-18pm-palette-and-essential-re.md) | 18 Pro Max Palette, Parameters, and Essential Moments RE (`lux_idx`, M3 OpenCL, M10R) |
 | [28-18pm-photo-archive-exif-xmp.md](28-18pm-photo-archive-exif-xmp.md) | 18 Pro photo archive EXIF, MakerNote V2 (`M10R`), and `ReEditDataBeanMsg` forensics |
-| [29-gallery-mediaeditor-legend-ui.md](29-gallery-mediaeditor-legend-ui.md) | Gallery capability cache, `Leica Essential` vs `Essential Moment` UI toggle, `rt.a.g()`, and M3/M9/M10R rendering |
+| [29-gallery-mediaeditor-legend-ui.md](29-gallery-mediaeditor-legend-ui.md) | Gallery capability cache, `Leica Essential` vs `Essential Moment` UI toggle, `rt.a.g()`, M3/M9/M10R rendering, and cloud enhancement server investigation (`20090002` / `20096001` / `errCode=21`) |

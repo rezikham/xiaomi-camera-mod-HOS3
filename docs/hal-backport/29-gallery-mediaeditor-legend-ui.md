@@ -115,3 +115,68 @@ Reverse-engineering analysis of how `com.miui.gallery` (`MIUIGallery.apk` `5.4.2
     - After clearing `media_editor_capabilities.xml` and opening a photo in `com.miui.gallery`, Gallery regenerated the cache with both `is_legend_available="true"` and `is_xm_legend_available="true"`. Tapping the Essential capsule on both M9 and M10R photos launched `LegendaryActivity` in 17U `Leica Essential` (`zv.m`) UI.
   - `xm` mode (`ESSENTIAL_MOMENT`):
     - After setting `debug.hyperlegend.mode xm`, clearing `media_editor_capabilities.xml`, and opening a photo in `com.miui.gallery`, Gallery regenerated the cache with both `is_legend_available="true"` and `is_xm_legend_available="true"`, and tapping the capsule launched `LegendaryActivity` in 18PM `Essential Moment` (`zv.r`) UI.
+
+---
+
+## 7. Cloud Enhancement Server Connection Investigation (`20090002` / `20096001` / `errCode=21`)
+
+### 7.1 Request Path & Regional Host Routing (`MiMediaEditor` `2.10.40.7`)
+
+- `[observed]` `nm.c.f44799b` initializes the AI Cloud base URL via `nm.d.a(nm.d, nm.d$a.AI_AVATAR, "https://avatar-ai.sec.miui.com", "https://avatar-ai.engine.intl.mi.com")` (strings XOR-obfuscated via `dw.b.a`, key `-636110852` / `0xB7FC`).
+- `[observed]` `nm.d.a(...)` checks `iz0.b.f32389b` (`isGlobal`) and `cloud_ai_config` (`AIConfig` → `UrlConfig("ai_avatar")`, keyed by `ro.miui.region` / `Locale`).
+- `[observed]` On Xiaomi 14 Ultra Global ROM (`ro.miui.build.region=global`, `ro.miui.region=VN`, `ro.product.mod_device=aurora_global`), this resolves to **`https://sgp-ai-photo.engine.intl.miui.com`** (Singapore International cluster, `matrix-pri-alisgp.alb.xiaomi.com`).
+- `[observed]` Both file upload (`wm.c`, `POST /aiPhotoCloud/api/file/upload`) and Retrofit AI services (`nm.i<T>`, including `LegendCloudManager` (`pn.a`) and `PointsCloudManager` (`dm.a`)) use `nm.c.f44799b`.
+- `[observed]` `go.e` (`StsCookieUtils`) retrieves the `hyperos_sec_common` STS cookie from `AccountManager` (`com.xiaomi`), and `nm.g` attaches it as `Cookie`.
+
+### 7.2 V1 vs V2 Pipeline Dispatch & Billing Pre-Check
+
+- `[observed]` Because `ExifUtils.finalizeLegend()` writes MakerNote V2 (`MomentVersion >= 2`, `MomentSubMode = 1/2/3`), `lv.t0.a` (`LegendaryVersionResolver`) resolves `version = lv.s0.V2` (`s0.f38282b`).
+- `[observed]` `tv.h$a.a(com.miui.mediaeditor.legendary.e, boolean, lv.s0)` dispatches:
+  - `M3` (non-bokeh): local `tv.o` (no cloud request).
+  - `M9` / `M10R` (`V2`): `tv.r` / `tv.k` (`extends tv.a0`, `V2RefineRenderProcess` → `EdgeCloudLegendV2Algorithm`) → `POST /aiPhotoCloud/api/legendV2/create` with `CreateLegendV2TaskParams(oaid, requestId, imgUrl, androidId, deviceName=Build.DEVICE ("aurora"), deviceType=rt.a.g()?1:0, aperture, focusX, focusY)`.
+  - `M9` / `M10R` (`V1`): `tv.q` / `tv.j` (`extends tv.i`, `EdgeCloudLegendAlgorithm`) → `POST /aiPhotoCloud/api/legend/create` with `CreateLegendTaskParams(miId, oaid, requestId, imgUrl)` (no `androidId` / `deviceName` / `deviceType`).
+- `[observed]` In `XM_LEGEND` (`Essential Moment`) UI, opening `LegendaryActivity` also runs `AiPointsRepository.fetchStatus()` (`am.g`) → `PointsCloudManager.preCheckBilling()` (`bm.g`) → `POST /aiPhotoCloud/api/billing/preCheck` (`PreCheckBillingParam(androidId, deviceName, deviceType, taskType="legendV2")`).
+
+### 7.3 Root Cause of Global ROM Server Error (`errorCode: 20090002`)
+
+- `[observed]` On `https://sgp-ai-photo.engine.intl.miui.com`, Xiaomi Account STS auth and `/aiPhotoCloud/api/file/upload` succeed (`uploadFile: result = Success(resultParams=img/legend/6725774653/...)`).
+- `[observed]` Calling `POST /aiPhotoCloud/api/legendV2/create` (or `POST /aiPhotoCloud/api/billing/preCheck`) on the Singapore cluster immediately fails server-side with **`errorCode: 20090002`** and returns a raw MyBatis/MySQL exception:
+  ```sql
+  com.mysql.jdbc.exceptions.jdbc4.MySQLSyntaxErrorException:
+  Table 'ai_platform.ai_billing_record' doesn't exist
+  ### The error may exist in com/xiaomi/hyperos/aise/aiphotocloudservicecore/mapper/billing/AiBillingRecordMapper.java
+  ### SQL: SELECT COUNT( * ) AS total FROM ai_billing_record
+           WHERE (android_id = ? AND biz_type = ? AND deduct_type = ? AND refund_status = ? AND create_time >= ?)
+  ```
+- `[observed]` The Singapore international AI cluster simply does not have the `ai_platform.ai_billing_record` schema migrated/deployed yet for `legendV2` and `billing/preCheck`.
+
+### 7.4 Empirical Live Test Matrix (`aurora` / `1c4e4dec`, `MiMediaEditor 2.10.40.7`)
+
+Live tests performed using temporary `debug.hyperlegend.cloud` debug hooks (reverted after testing so no experimental hooks remain in production code):
+
+| Test | Server | Endpoint / Mode | Auth & Upload | Result / Observed Error & UI |
+|---|---|---|---|---|
+| **Baseline (stock Global)** | `sgp-ai-photo.engine.intl.miui.com` | V2 (`legendV2/create`, M9, `LEICA`) | OK | `errorCode=20090002` — server MySQL crash: `Table 'ai_platform.ai_billing_record' doesn't exist` |
+| **Option 1 (`V1` on SGP via `tv.h$a.a`)** | `sgp-ai-photo.engine.intl.miui.com` | V1 (`legend/create`, M10R) | OK | Task created (`isV2=false`), then worker returned `errCode=21`: `This photo isn't supported` |
+| **Option 2 (`CN` cluster via `nm.d.a`, `LEICA`)** | `avatar-ai.sec.miui.com` | V2 (`legendV2/create`, M9) | Global Xiaomi Account STS auth & upload OK (~53 ms) | `ai_billing_record` exists; returned `errorCode=20096001`: `Your free quota has been used up` (`deviceName=aurora`, `deviceType=1`) |
+| **Option 2 (`CN` cluster via `nm.d.a`, `XM_LEGEND`)** | `avatar-ai.sec.miui.com` | `billing/preCheck` (M9) | OK | Succeeded cleanly (no server crash); UI showed **"This will cost 100 points"** under **Enhance** |
+| **Combo (`CN` + `V1`)** | `avatar-ai.sec.miui.com` | V1 (`legend/create`, M9) | OK | Task created, polled to `progress: 0.92`, then failed with `errCode=21`: `This photo isn't supported` |
+
+### 7.5 Key Conclusions
+
+- Global Xiaomi Accounts authenticate cleanly against CN (`https://avatar-ai.sec.miui.com`), eliminating the SGP `20090002` database crash and making `billing/preCheck` work cleanly.
+- On CN V2, Xiaomi enforces server-side quota/billing (`20096001: Your free quota has been used up` / `100 points`) tied to `android_id` / `deviceName` (`aurora` has no free V2 entitlement) and CN AI-Points balance. `HyperCameraMod` intentionally does **not** spoof device identity or bypass server-side billing/entitlement checks.
+- On V1 (`legend/create`), both SGP and CN accept task creation (CN reaches `progress: 0.92`), then fail with `errCode=21` (`This photo isn't supported`) — `[inferred]` likely server-side EXIF/MakerNote validation (e.g. V2 MakerNote tags, EXIF `Model`, or missing V1-specific subimage/metadata layout expected by the V1 worker).
+- On-device capture already renders the authentic 17U/18PM M3/M9/M10R look locally via `EssentialProcessor` at capture time; cloud enhancement is only needed for optional post-capture cloud refinement.
+
+---
+
+## 8. Follow-Up Reminder — Revisit Cloud Enhancement Later
+
+> [!IMPORTANT]
+> **Reminder to revisit this issue later:** MediaEditor cloud enhancement (`M9` / `M10R`) currently fails on Global ROMs (`20090002`) because Xiaomi's Singapore cluster lacks `ai_platform.ai_billing_record`, while CN (`avatar-ai.sec.miui.com`) enforces `20096001` / 100 AI-Points on V2 and rejects our captures with `errCode=21` on V1.
+
+- [ ] **Re-test Singapore cluster (`sgp-ai-photo.engine.intl.miui.com`)** in future HyperOS / MediaEditor updates to check whether Xiaomi deploys `ai_platform.ai_billing_record` and enables global `legendV2` / `billing/preCheck`.
+- [ ] **Evaluate an optional CN AI-Cloud routing toggle in Settings** (redirecting `nm.d.a` `AI_AVATAR` to `https://avatar-ai.sec.miui.com` for users who hold CN AI-Points and want to avoid SGP's `20090002` SQL crash, without spoofing `deviceName`/`androidId` or bypassing billing).
+- [ ] **Investigate V1 worker `errCode=21` (`This photo isn't supported`)** on `/aiPhotoCloud/api/legend/create` (which reached `progress: 0.92` on CN): compare a real 17U V1 Essential capture's EXIF/MakerNote/XMP/subimage structure against `EssentialProcessor` output (note that 18P/17U MakerNote V2 vs V1 `0x88b0`-only files may differ).
+- [ ] **Test hooks reference:** Keep `LegendCloudHooks.java` clean in production for now; when revisiting, the hook points in `MiMediaEditor 2.10.40.7` are `nm.d.a(nm.d, nm.d$a, String, String)` (for CN host) and `tv.h$a.a(com.miui.mediaeditor.legendary.e, boolean, lv.s0)` (for V1 dispatch).
