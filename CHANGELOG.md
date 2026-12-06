@@ -2,6 +2,21 @@
 
 All notable changes to HyperCameraMod. The module follows a simple scheme: stable releases are tagged `v<version>`, development builds are published as the `CI-Release` pre-release.
 
+## [1.3.0-412] - 2026-12-07
+
+### Fixed
+
+- **Xiaomi 12S Ultra (`thor`) rear multi-camera & sensor detection on Camera `6.7.000280.0`:**
+  - Redirected missing `com.mi.device.Thor` to `com.mi.device.Ishtar` via `Dw.a.b` / `Dw.a.m()` with 10 Thor-exact overrides (`O1=3` rear cameras, `[0.5, 1.0, 2.0, 5.0]` Photo/Video zoom dots, `[0.5, 1.0, 5.0]` Pro/Night/50MP/SlowMo dots, `[1.0, 2.0]` Portrait dots, focal-length cycling `1x/28mm/35mm` and `5x/10x`, `12S Ultra` Leica watermark, 48MP IMX586 `1:8000x6000` UW/UT UltraPixel sizes, disabled 3.2x Tele).
+  - Added `OutputConfiguration.setStreamUseCase(long)` HIDL 3.5 compatibility hook on `thor` to no-op non-default stream use cases (`524549` ZoomMap / `524553` LivePhoto) rejected by `HidlCamera3-Device`.
+  - Gated `installPortraitZoomHook` (`n9.e.g5` and `u6.L.a` for `cameraId == 4`) on `currentModuleId == MODE_PORTRAIT` so Photo/Video SAT (`cameraId == 4`) keeps `CONTROL_ZOOM_RATIO` for `0.5x`–`120x` zoom while Portrait Dual Bokeh keeps its crash fix.
+- **Gallery Essential capsule:** Fixed clickability and stale Essential fallback (`3bf5992`).
+
+### Added
+
+- **Leica Essential live GPU viewfinder preview:** Accurate live preview for M3/M9/M10R (`5a9e408`).
+- **Gallery & MediaEditor Essential UI hooks:** Added `rt.a.g()` LCC mode hook, Gallery capability cache clearing, and documentation in `docs/hal-backport/29-gallery-mediaeditor-legend-ui.md` (`03ad87f`, `f35fca7`).
+
 ## [Unreleased - hal-re merge] - 2026-11-24
 
 ### Added
