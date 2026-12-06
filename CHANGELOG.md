@@ -10,6 +10,7 @@ All notable changes to HyperCameraMod. The module follows a simple scheme: stabl
   - Redirected missing `com.mi.device.Thor` to `com.mi.device.Ishtar` via `Dw.a.b` / `Dw.a.m()` with 10 Thor-exact overrides (`O1=3` rear cameras, `[0.5, 1.0, 2.0, 5.0]` Photo/Video zoom dots, `[0.5, 1.0, 5.0]` Pro/Night/50MP/SlowMo dots, `[1.0, 2.0]` Portrait dots, focal-length cycling `1x/28mm/35mm` and `5x/10x`, `12S Ultra` Leica watermark, 48MP IMX586 `1:8000x6000` UW/UT UltraPixel sizes, disabled 3.2x Tele).
   - Added `OutputConfiguration.setStreamUseCase(long)` HIDL 3.5 compatibility hook on `thor` to no-op non-default stream use cases (`524549` ZoomMap / `524553` LivePhoto) rejected by `HidlCamera3-Device`.
   - Gated `installPortraitZoomHook` (`n9.e.g5` and `u6.L.a` for `cameraId == 4`) on `currentModuleId == MODE_PORTRAIT` so Photo/Video SAT (`cameraId == 4`) keeps `CONTROL_ZOOM_RATIO` for `0.5x`–`120x` zoom while Portrait Dual Bokeh keeps its crash fix.
+  - Hooked `n9.d.J0(int)` on `thor` (`stylizationTypeMask` bits `1/2/3`) to enable Original style (`LEICA ORIG`, `stylizationType == 2`) in both Photo (`163`) and Portrait (`171`) modes (`51d40ab`).
 - **Gallery Essential capsule:** Fixed clickability and stale Essential fallback (`3bf5992`).
 
 ### Added
