@@ -3603,6 +3603,28 @@ public class ModuleMain extends XposedModule {
                 log(Log.WARN, TAG, "could not hook OutputConfiguration.setStreamUseCase: " + t);
             }
 
+            try {
+                Class<?> capsCls = loader.loadClass("n9.d");
+                Method j0 = capsCls.getDeclaredMethod("J0", int.class);
+                if (j0.getReturnType() == boolean.class) {
+                    hook(j0).intercept(chain -> {
+                        Object arg = chain.getArg(0);
+                        if (arg instanceof Integer bit) {
+                            if (bit == 0) {
+                                return false;
+                            }
+                            if (bit == 1 || bit == 2 || bit == 3) {
+                                return true;
+                            }
+                        }
+                        return chain.proceed();
+                    });
+                    log(Log.INFO, TAG, "hooked n9.d.J0 (thor stylizationTypeMask bits 1/2/3 -> Original Photo & Portrait)");
+                }
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "could not hook n9.d.J0: " + t);
+            }
+
             thorDeviceFeatureHooked = true;
             log(Log.INFO, TAG, "injected Thor->Ishtar into Dw.a.b (prev=" + prev
                     + ", cls=" + ishtar.getName() + ")");
