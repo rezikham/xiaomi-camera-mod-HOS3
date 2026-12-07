@@ -2,6 +2,15 @@
 
 All notable changes to HyperCameraMod. The module follows a simple scheme: stable releases are tagged `v<version>`, development builds are published as the `CI-Release` pre-release.
 
+## [1.3.2-413] - 2026-12-08
+
+### Added
+
+- **App-side Palette & Parameters (`@StyleAdjustEffect`) inline capture rendering (`thor`, `ishtar`, and other devices without HAL `com.xiaomi.plugin.filter.so`):**
+  - Added `PaletteProcessor.java` running Camera 6.7's bundled `CandySDK(5)` (`libMiFilterSDK.so`, `R8G8B8A8_UNORM`) on a persistent single-thread GL executor (`hcm-palette-gl`) that reuses the EGL context and shader across shots (~314–465 ms for 12.6 MP captures), preserving APP1 (EXIF/XMP), APP2 (Display P3 ICC), and trailing Motion Photo MP4 / watermark bytes.
+  - Hooked `CandySDK.a(String)` / `i(String)` to capture the live `@StyleAdjustEffect` script and intercepted `Ed.m.d(OutputStream)` (`TaskDataStorageWriter.writeTo`) inline before disk/MediaStore write so captures and thumbnails match the viewfinder preview immediately with zero polling delay.
+  - Updated `isCameraPhotoName()` to match both `img_*.jpg` and `mvimg_*.jpg` (Motion Photos / Live Photos).
+
 ## [1.3.1-412] - 2026-12-07
 
 ### Fixed

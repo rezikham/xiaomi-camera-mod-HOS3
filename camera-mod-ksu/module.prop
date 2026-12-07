@@ -1,6 +1,6 @@
 id=hypercameramod
 name=HyperCameraMod (Camera Module)
-version=1.3.1-412
-versionCode=412
+version=1.3.2-413
+versionCode=413
 author=rezikham
 description=Unified HyperCameraMod Camera KSU/Magisk module: stages authentic 17U M3/M9/M10R + 12 film-filter LUTs to /data/vendor/camera, enables Original Portrait beauty/bokeh bypass, and auto-applies the Xiaomi 13 Ultra (ishtar) Original Photo HAL fix on ishtar only.

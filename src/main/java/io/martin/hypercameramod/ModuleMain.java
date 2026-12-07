@@ -818,6 +818,12 @@ public class ModuleMain extends XposedModule {
     // Only active when the compatibility fallback is enabled and the app requested M9/M3.
     private volatile boolean watcherStarted;
     private static final ThreadLocal<Boolean> IN_LUT = new ThreadLocal<>();
+    private volatile ClassLoader cameraClassLoader;
+    private volatile String lastStyleAdjustClause;
+    private volatile java.util.function.Supplier<Boolean> paletteStyleActiveSupplier;
+    private volatile Boolean halFilterPluginPresent;
+    private volatile boolean paletteStorageHooked;
+    private static final ThreadLocal<Boolean> IN_PALETTE_STORAGE_WRITE = new ThreadLocal<>();
 
     // Post-process the saved JPEG when the camera app writes it. This avoids depending on the
     // app's internal encoder, which does not use Bitmap.compress on this build.
@@ -885,7 +891,7 @@ public class ModuleMain extends XposedModule {
             return false;
         }
         String lower = name.toLowerCase(java.util.Locale.ROOT);
-        return lower.startsWith("img_")
+        return (lower.startsWith("img_") || lower.startsWith("mvimg_"))
                 && lower.endsWith(".jpg")
                 && !lower.contains(".trashed-")
                 && !lower.contains(".pending")
@@ -899,6 +905,11 @@ public class ModuleMain extends XposedModule {
     }
 
     private void applyLutToFile(java.io.File file) {
+        applyLookToFile(file);
+        applyPaletteToFile(file);
+    }
+
+    private void applyLookToFile(java.io.File file) {
         try {
             // --- Original Portrait Software Post-Processing ---
             // Check if Original Portrait was selected for this capture
@@ -1019,6 +1030,39 @@ public class ModuleMain extends XposedModule {
             log(Log.INFO, TAG, "applied Leica LUT to " + file.getName());
         } catch (Throwable t) {
             log(Log.WARN, TAG, "LUT file post-process failed: " + t);
+        }
+    }
+
+    private boolean hasHalFilterPlugin() {
+        Boolean cached = halFilterPluginPresent;
+        if (cached == null) {
+            cached = new java.io.File("/odm/lib64/camera/plugins/com.xiaomi.plugin.filter.so")
+                    .exists();
+            halFilterPluginPresent = cached;
+        }
+        return cached;
+    }
+
+    private void applyPaletteToFile(java.io.File file) {
+        try {
+            if (paletteStorageHooked || hasHalFilterPlugin()) {
+                return;
+            }
+            java.util.function.Supplier<Boolean> activeSup = paletteStyleActiveSupplier;
+            if (activeSup == null || !Boolean.TRUE.equals(activeSup.get())) {
+                return;
+            }
+            String clause = lastStyleAdjustClause;
+            if (clause == null || clause.isEmpty()) {
+                return;
+            }
+            ClassLoader loader = cameraClassLoader;
+            if (loader == null || file.length() < 50_000L) {
+                return;
+            }
+            PaletteProcessor.applyStyleAdjust(file, clause, loader, currentContext());
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Palette file post-process failed: " + t);
         }
     }
 
@@ -4041,6 +4085,74 @@ public class ModuleMain extends XposedModule {
                     return false;
                 }
             };
+            cameraClassLoader = loader;
+            paletteStyleActiveSupplier = isStyleActive;
+
+            try {
+                Class<?> candyCls = Class.forName("com.xiaomi.milab.filtersdk.CandySDK",
+                        false, loader);
+                for (String mName : new String[]{"a", "i"}) {
+                    hook(candyCls.getDeclaredMethod(mName, String.class)).intercept(chain -> {
+                        if (!Boolean.TRUE.equals(PaletteProcessor.IN_APP_CANDY.get())) {
+                            Object arg0 = chain.getArg(0);
+                            if (arg0 instanceof String) {
+                                String script = (String) arg0;
+                                if (script.contains("@StyleAdjustEffect")) {
+                                    String clause = extractStyleAdjustClause(script);
+                                    if (!java.util.Objects.equals(clause, lastStyleAdjustClause)) {
+                                        lastStyleAdjustClause = clause;
+                                        log(Log.INFO, TAG, "CandySDK." + mName
+                                                + " captured StyleAdjustEffect: " + clause);
+                                    }
+                                }
+                            }
+                        }
+                        return chain.proceed();
+                    });
+                }
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "CandySDK StyleAdjustEffect hook skipped: " + t);
+            }
+
+            try {
+                Class<?> storageWriterCls = Class.forName("Ed.m", false, loader);
+                Method writeTo = storageWriterCls.getDeclaredMethod("d",
+                        java.io.OutputStream.class);
+                hook(writeTo).intercept(chain -> {
+                    if (Boolean.TRUE.equals(IN_PALETTE_STORAGE_WRITE.get())
+                            || hasHalFilterPlugin()) {
+                        return chain.proceed();
+                    }
+                    java.util.function.Supplier<Boolean> activeSup = paletteStyleActiveSupplier;
+                    String clause = lastStyleAdjustClause;
+                    if (activeSup == null || !Boolean.TRUE.equals(activeSup.get())
+                            || clause == null || clause.isEmpty()) {
+                        return chain.proceed();
+                    }
+                    Object arg0 = chain.getArg(0);
+                    if (!(arg0 instanceof java.io.OutputStream)) {
+                        return chain.proceed();
+                    }
+                    java.io.OutputStream origOut = (java.io.OutputStream) arg0;
+                    java.io.ByteArrayOutputStream baos =
+                            new java.io.ByteArrayOutputStream(4 * 1024 * 1024);
+                    IN_PALETTE_STORAGE_WRITE.set(Boolean.TRUE);
+                    try {
+                        chain.proceed(new Object[]{baos});
+                    } finally {
+                        IN_PALETTE_STORAGE_WRITE.remove();
+                    }
+                    byte[] raw = baos.toByteArray();
+                    byte[] processed = PaletteProcessor.applyStyleAdjustBytes(
+                            raw, clause, loader);
+                    origOut.write(processed != null ? processed : raw);
+                    return null;
+                });
+                paletteStorageHooked = true;
+                log(Log.INFO, TAG, "installed inline Ed.m.d Palette/Parameters capture hook");
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "Ed.m.d inline Palette hook skipped: " + t);
+            }
 
             hook(setCaptureFilter).intercept(chain -> {
                 if (Boolean.FALSE.equals(chain.getArg(0)) && isStyleActive.get()) {
@@ -4104,6 +4216,23 @@ public class ModuleMain extends XposedModule {
         } catch (Throwable t) {
             log(Log.WARN, TAG, "cannot install palette capture hook: " + t);
         }
+    }
+
+    private static String extractStyleAdjustClause(String script) {
+        if (script == null) {
+            return null;
+        }
+        int idx = script.indexOf("@StyleAdjustEffect");
+        if (idx < 0) {
+            return null;
+        }
+        int nextAt = script.indexOf('@', idx + 1);
+        String clause = (nextAt >= 0 ? script.substring(idx, nextAt) : script.substring(idx))
+                .trim();
+        if (clause.contains("Algos=0;") || clause.endsWith("Algos=0")) {
+            return null;
+        }
+        return clause;
     }
 
     // ---- telling the user ---------------------------------------------------------------------
