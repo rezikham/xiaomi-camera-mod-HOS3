@@ -27,9 +27,17 @@
 | **Xiaomi 17 Ultra** | HyperOS 4 | `6.7` | All native features (`M10R` experimental) |
 | **Xiaomi 18 Pro Max** | HyperOS 4 (A17) | `6.8` | 12 film filters (experimental); Legend/M10R & Palette work natively |
 
-## How to Install
+## Requirements
 
-Requires a rooted Xiaomi phone (**Magisk / KernelSU / APatch**) on **HyperOS 3 or 4** with **LSPosed or Vector**.
+- **OS:** HyperOS 3 or HyperOS 4 (Android 15–17).
+- **Root:** Any modern root solution:
+  - **Magisk**
+  - **APatch** / **FolkPatch**
+  - **KernelSU** and its forks (**KernelSU Next**, **SukiSU**, **RKSU**, etc.)
+- **Zygisk:** Built-in Magisk Zygisk, **Zygisk Next**, or **ReZygisk**.
+- **Xposed Framework:** **LSPosed** (latest / JingMatrix) or **Vector** (libxposed API 101–102; API 102 is needed for in-app toggles).
+
+## How to Install
 
 1. **Install Camera & KSU Module:**
    - Install **`17U_camera_v6.7.000280.0.apk`** from [Releases](https://github.com/rezikham/xiaomi-camera-mod-HOS3/releases) (if your phone is not already on Camera 6.7).
