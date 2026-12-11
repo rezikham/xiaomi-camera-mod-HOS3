@@ -6,57 +6,50 @@
 [![API](https://img.shields.io/badge/libxposed%20API-101%2F102-blue)](https://github.com/LSPosed/libxposed)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-green)](https://developer.android.com/about/versions)
 
-**HyperCameraMod** (`io.rezikham.hypercameramod`) is an LSPosed/Vector module (libxposed API 101–102) for Xiaomi Camera on HyperOS 3/4.
+**HyperCameraMod** is an LSPosed/Vector module for Xiaomi Camera on HyperOS 3 and 4. It unlocks hidden Leica styles, film filters, and newer Xiaomi Camera features on older flagship devices.
 
-## Features
+## What It Unlocks
 
-- **Palette & Parameters:** Enables the panel, plus **inline app-side `CandySDK` GPU capture rendering** (`IMG_*.jpg` & `MVIMG_*.jpg`) on devices without HAL `com.xiaomi.plugin.filter.so` (`thor`, `ishtar`).
-- **Original Colour & Portrait:** Enables `LEICA ORIG` in Photo (and Portrait where supported); provides a software depth-map + GLES 3.1 bokeh pipeline (`liboriginal_portrait_bokeh.so`) on 14 Ultra.
-- **Leica Essential (`M3`, `M9`, `M10R`):** Live GPU viewfinder preview + **Moment App** post-capture pipeline (`libm9base.so` + `libmialgo_monopan.so`), exposed in Leica Looks or the `FILTER` strip.
-- **12 Film Filters:** `600F`, `BF70`, `R600`, `P100F`, `F-50`, `KC64`, `V250`, `H400`, `KP160`, `FC400`, `C-50D`, `KG200`.
-- **Gallery & Media Editor:** Enables `Essential Moment` / `Leica Essential` cloud UI in `com.miui.mediaeditor`, `LEICA` badge EXIF recognition in `com.miui.gallery`, and 14 Ultra portrait refocus routing.
+- **Palette & Parameters:** Unlocks the tone/color adjustment panel and ensures saved photos match the live preview, even on older devices (like 12S Ultra and 13 Ultra).
+- **Leica Original Style:** Enables `LEICA ORIG` in Photo mode, and Original Portrait bokeh (native where supported, or software-rendered on 14 Ultra).
+- **Leica Essential (`M3`, `M9`, `M10R`):** Adds M3, M9, and M10R with accurate live viewfinder preview and post-capture processing.
+- **12 Film Simulation Filters:** `600F`, `BF70`, `R600`, `P100F`, `F-50`, `KC64`, `V250`, `H400`, `KP160`, `FC400`, `C-50D`, `KG200`.
+- **Gallery & Media Editor:** Unlocks `Essential Moment` / `Leica Essential` cloud editing, `LEICA` badge recognition in Gallery, and Portrait refocus support.
 
-## Compatibility
+## Supported Devices
 
-| Device | OS | Camera | Notes |
+| Device | OS | Camera | What Works |
 | :--- | :--- | :--- | :--- |
-| **12S Ultra** (`thor`) | HyperOS `3.0.6.0` (A15) | `6.1`, `6.7` | `6.1`: 12 film filters + M3/M9/M10R. `6.7`: `Ishtar`→`Thor` fallback (3 rear sensors, SAT `cameraId=4`, Display P3), `HIDL_DEVICE_3_5` `setStreamUseCase` fix, `ORIG` Photo/Portrait, dual-bokeh Portrait, inline `CandySDK` Palette |
-| **13 Ultra** (`ishtar`) | HyperOS `3.0.308.0` (A16) | `6.7` | All features; `ORIG` Photo via unified `camera-mod-ksu` HAL fix; inline `CandySDK` Palette; tap-to-focus & swipe-down Aperture fixes |
-| **14 Pro Ti** (`shennong`) | HyperOS `3.0.310.0` (A16) | `6.4`, `6.7` | `6.4`: film filters only. `6.7`: all features including swipe-down Aperture (`F1.42–F4.0`) |
-| **14 Ultra** (`aurora`) | HyperOS `3.0.304.0` (A16) | `6.7` | Native Original Portrait freezes preview, so use the opt-in **Original Portrait Style** software toggle |
-| **17 Ultra** (`nezha`) | HyperOS 4 | `6.7` | Upstream baseline (native features; `M10R` experimental) |
-| **18 Pro Max** (`madrid`) | HyperOS `4.0.29.0` (A17) | `6.8` | Film filters (static layout); Legend/M10R & Palette native |
+| **Xiaomi 12S Ultra** | HyperOS 3 (A15) | `6.1`, `6.7` | `6.1`: 12 film filters + M3/M9/M10R. `6.7`: All 3 rear cameras, Pro/Video/Portrait, Original Photo & Portrait, Palette & Parameters, Leica Looks, Moment App (`M3`/`M9`/`M10R`), 12 film filters |
+| **Xiaomi 13 Ultra** | HyperOS 3 (A16) | `6.7` | Original Photo (with `camera-mod-ksu`), Palette & Parameters, Leica Looks, Moment App (`M3`/`M9`/`M10R`), Portrait, 12 film filters |
+| **Xiaomi 14 Pro Ti** | HyperOS 3 (A16) | `6.4`, `6.7` | `6.4`: film filters. `6.7`: Original Photo & Portrait, Palette & Parameters, Leica Looks, Moment App, 12 film filters, swipe-down Aperture |
+| **Xiaomi 14 Ultra** | HyperOS 3 (A16) | `6.7` | Original Photo, Software Original Portrait (opt-in toggle), Palette & Parameters, Moment App (`M3`/`M9`), 12 film filters |
+| **Xiaomi 17 Ultra** | HyperOS 4 | `6.7` | All native features (`M10R` experimental) |
+| **Xiaomi 18 Pro Max** | HyperOS 4 (A17) | `6.8` | 12 film filters (experimental); Legend/M10R & Palette work natively |
 
-> **Note for `ishtar`:** Do not set `camera.debug.mivi3.output.jpeg=true` (MIVI3 outputs raw non-JPEG buffers; `camera-mod-ksu` skips it automatically).
+## How to Install
 
-## Installation
+Requires a rooted Xiaomi phone (**Magisk / KernelSU / APatch**) on **HyperOS 3 or 4** with **LSPosed or Vector**.
 
-Requires **HyperOS 3/4**, **Magisk / KernelSU / APatch**, and **LSPosed / Vector** (API 102 for the settings bridge; API 101 falls back to defaults + system properties below).
+1. **Install Camera & KSU Module:**
+   - Install **`17U_camera_v6.7.000280.0.apk`** from [Releases](https://github.com/rezikham/xiaomi-camera-mod-HOS3/releases) (if your phone is not already on Camera 6.7).
+   - Flash **`camera-mod-ksu-v*.zip`** in KernelSU / Magisk / APatch and reboot.
+2. **Enable HyperCameraMod:**
+   - Install **`HyperCameraMod-*.apk`** and enable it in LSPosed/Vector for **Camera**, **Gallery**, and **Media Editor**.
+   - Open **HyperCameraMod**, choose your toggles, and tap **Force Stop Camera**.
+3. **Gallery & Media Editor (Optional):**
+   - Flash **`gallery-18pm-module.zip`**, reboot, and install **`MIUIGallery.apk`**, **`MiMediaEditor.apk`**, and **`HyperGalleryPluginCn_5.4.2.9.apk`**.
+   - Open **HyperCameraMod** → set **Media Editor Cloud UI** → tap **Force Stop Gallery & Editor**.
 
-1. **Camera:** Install **`17U_camera_v6.7.000280.0.apk`** from [Releases](https://github.com/rezikham/xiaomi-camera-mod-HOS3/releases) (if not already on 6.7), flash **`camera-mod-ksu-v*.zip`** and reboot (stages 17U LUTs, Original Portrait bypass, and auto-applies the `ishtar` Original Photo HAL fix on `ishtar` only).
-2. **Module:** Install **`HyperCameraMod-*.apk`**, enable it in LSPosed/Vector for **Camera** (`com.android.camera`), **Gallery** (`com.miui.gallery`), and **Media Editor** (`com.miui.mediaeditor`), then configure toggles and tap **Force Stop Camera**.
-3. **Gallery & Media Editor (Optional):** Flash **`gallery-18pm-module.zip`**, reboot, install **`MIUIGallery.apk`**, **`MiMediaEditor.apk`**, and **`HyperGalleryPluginCn_5.4.2.9.apk`**, then tap **Force Stop Gallery & Editor** in HyperCameraMod.
+## Troubleshooting
 
-## System Properties (API 101 Fallback)
+- After changing any toggle in **HyperCameraMod**, tap **Force Stop Camera** (or **Force Stop Gallery & Editor**) for changes to take effect.
+- On **14 Ultra**, keep **Original Portrait Style** off unless you want software post-capture portrait bokeh (native Original Portrait freezes the preview on 14 Ultra).
+- If you hit an issue, run [`tools/hcm-log.sh`](tools/hcm-log.sh) on your phone (or [`tools/pull_camera_log.sh`](tools/pull_camera_log.sh) via ADB) and attach the generated log file.
 
-```bash
-su -c "setprop camera.feature.m10r 1"                # CMOS (M10R) style
-su -c "setprop camera.feature.original_portrait 1"   # Original portrait (software on 14U)
-su -c "setprop camera.feature.essential_std 1"       # M3/M9 in standard UI
-su -c "setprop camera.feature.essential_pipeline 1"  # Moment App post-capture pipeline
-su -c "setprop debug.hyperlegend.mode xm"            # Media Editor Cloud UI: xm | leica | off
-```
+## Technical Docs & Build
 
-## Logs & Build
-
-- **Logcat:** `su -c "logcat -d -s HyperCameraMod:* HCM-Palette:*"` (or use [`tools/hcm-log.sh`](tools/hcm-log.sh) / [`tools/pull_camera_log.sh`](tools/pull_camera_log.sh)).
-- **Build:** Requires Android SDK (`compileSdk 37`, `build-tools 37.0.0`, `sdk.dir` in `local.properties`) and JDK 21:
-  ```bash
-  ./gradlew assembleRelease -PCI=true
-  ```
-
-## Docs
-
+For reverse-engineering notes, system-property fallbacks, and build instructions, see:
 [`CHANGELOG.md`](CHANGELOG.md) · [`docs/original-portrait-implementation-spec.md`](docs/original-portrait-implementation-spec.md) · [`docs/hal-backport/README.md`](docs/hal-backport/README.md) · [`docs/18-pro-max-hal/README.md`](docs/18-pro-max-hal/README.md)
 
 ---
