@@ -30,6 +30,7 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String ESSENTIAL_MODE_KEY = "essential_mode_enabled";
     private static final String LEGEND_CLOUD_MODE_KEY = "legend_cloud_mode";
     private static final String LEGEND_CLOUD_MODE_DEFAULT = "xm";
+    private static final String LEGEND_CLOUD_CN_HOST_KEY = "legend_cloud_cn_host";
     private static final String OLD_LOOKS_ENTRIES_KEY = "looks_entries_enabled";
     private static final String OLD_LEICA_UI_KEY = "leica_ui_enabled";
     // One-shot marker: the standard-strip and Leica-Looks M3/M9 switches are now one setting.
@@ -38,12 +39,12 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String MIGRATION_KEY = "device_defaults_migrated_v2";
     private static final String[] SETTING_KEYS = {
             ESSENTIAL_MODE_KEY, LEICA_THEME_KEY, "m10r_enabled",
-            "extra_filters_enabled", ORIGINAL_PORTRAIT_KEY
+            "extra_filters_enabled", ORIGINAL_PORTRAIT_KEY, LEGEND_CLOUD_CN_HOST_KEY
     };
     // Original portrait is only offered by default on phones whose camera hardware layer can
     // preview it (17 Ultra, 18 Pro Max); on the 14 Ultra it deadlocks the preview.
     private static final boolean[] SETTING_DEFAULTS = {
-            true, false, false, true, DeviceSupport.originalPortraitDefault()
+            true, false, false, true, DeviceSupport.originalPortraitDefault(), false
     };
 
     private SharedPreferences modulePrefs;
@@ -53,6 +54,12 @@ public class SettingsActivity extends AppCompatActivity {
             (prefs, key) -> {
                 if (LEGEND_CLOUD_MODE_KEY.equals(key)) {
                     pushStringPreference(key, prefs.getString(key, LEGEND_CLOUD_MODE_DEFAULT));
+                    Toast.makeText(this, "Tap Force Stop Gallery & Editor in menu to apply.",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (LEGEND_CLOUD_CN_HOST_KEY.equals(key)) {
+                    pushPreference(key, prefs.getBoolean(key, false));
                     Toast.makeText(this, "Tap Force Stop Gallery & Editor in menu to apply.",
                             Toast.LENGTH_SHORT).show();
                     return;

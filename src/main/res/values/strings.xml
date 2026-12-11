@@ -46,6 +46,10 @@
         <item>off</item>
     </string-array>
 
+    <string name="pref_legend_cloud_cn_host_key">legend_cloud_cn_host</string>
+    <string name="pref_legend_cloud_cn_host_title">Use CN AI-Cloud Server</string>
+    <string name="pref_legend_cloud_cn_host_summary">Route Media Editor AI-Cloud requests to avatar-ai.sec.miui.com to avoid Global SGP server error 20090002 (requires CN AI-Points; does not spoof device identity or bypass billing)</string>
+
     <string name="menu_force_stop_camera">Force Stop Camera</string>
     <string name="menu_force_stop_editor">Force Stop Gallery &amp; Editor</string>
     <string name="menu_hide_launcher">Hide launcher icon</string>

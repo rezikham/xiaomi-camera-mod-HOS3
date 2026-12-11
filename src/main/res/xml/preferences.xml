@@ -38,4 +38,10 @@
         android:entryValues="@array/pref_legend_cloud_mode_values"
         android:defaultValue="xm"
         app:useSimpleSummaryProvider="true" />
+
+    <SwitchPreferenceCompat
+        android:key="@string/pref_legend_cloud_cn_host_key"
+        android:title="@string/pref_legend_cloud_cn_host_title"
+        android:summary="@string/pref_legend_cloud_cn_host_summary"
+        android:defaultValue="false" />
 </PreferenceScreen>

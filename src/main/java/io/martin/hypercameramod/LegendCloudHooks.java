@@ -24,6 +24,9 @@ final class LegendCloudHooks {
     private static final String PREFS_GROUP = "hypercameramod";
     private static final String PREF_MODE_KEY = "legend_cloud_mode";
     private static final String PROP_MODE = "debug.hyperlegend.mode";
+    private static final String PREF_CN_HOST_KEY = "legend_cloud_cn_host";
+    private static final String PROP_CN_HOST = "debug.hyperlegend.cn_host";
+    private static final String CN_AI_AVATAR_HOST = "https://avatar-ai.sec.miui.com";
 
     private static final String METHOD_IS_REFOCUS_SUPPORT = "method_is_refocus_support";
     private static final String KEY_COMMON_IS_SUPPORT = "key_common_is_support";
@@ -63,15 +66,20 @@ final class LegendCloudHooks {
     private final XposedModule module;
     private final ClassLoader loader;
     private final Mode mode;
+    private final boolean useCnHost;
 
     LegendCloudHooks(XposedModule module, ClassLoader loader) {
         this.module = module;
         this.loader = loader;
         this.mode = resolveMode();
+        this.useCnHost = resolveUseCnHost();
     }
 
     void install() {
         hookGalleryProvider(mode);
+        if (useCnHost) {
+            hookCnAiCloudHost();
+        }
         if (mode == Mode.OFF) {
             info("disabled (mode=OFF)");
             return;
@@ -114,6 +122,25 @@ final class LegendCloudHooks {
             warn("cannot read " + PREF_MODE_KEY + ": " + t);
         }
         return Mode.ESSENTIAL_MOMENT;
+    }
+
+    private boolean resolveUseCnHost() {
+        String prop = getSystemProperty(PROP_CN_HOST, "").trim().toLowerCase();
+        if ("1".equals(prop) || "true".equals(prop) || "yes".equals(prop)) {
+            return true;
+        }
+        if ("0".equals(prop) || "false".equals(prop) || "no".equals(prop)) {
+            return false;
+        }
+        try {
+            SharedPreferences prefs = module.getRemotePreferences(PREFS_GROUP);
+            if (prefs != null) {
+                return prefs.getBoolean(PREF_CN_HOST_KEY, false);
+            }
+        } catch (Throwable t) {
+            warn("cannot read " + PREF_CN_HOST_KEY + ": " + t);
+        }
+        return false;
     }
 
     private static String getSystemProperty(String key, String fallback) {
@@ -370,6 +397,65 @@ final class LegendCloudHooks {
             warn("rt.a.g() not matched on this MediaEditor build");
         } catch (Throwable t) {
             error("failed to hook rt.a.g()", t);
+        }
+    }
+
+    /**
+     * Routes {@code nm.d$a.AI_AVATAR} requests in {@code nm.d.a(...)} to the CN AI-Cloud host
+     * ({@code https://avatar-ai.sec.miui.com}) when enabled by the user, avoiding Global SGP
+     * {@code errorCode=20090002} ({@code ai_platform.ai_billing_record} missing). Does not spoof
+     * {@code deviceName}/{@code androidId} or bypass server-side billing/quota checks.
+     */
+    private void hookCnAiCloudHost() {
+        try {
+            Class<?> hostResolver = Class.forName("nm.d", false, loader);
+            java.util.concurrent.atomic.AtomicBoolean logged =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+            int hookedCount = 0;
+            for (Method m : hostResolver.getDeclaredMethods()) {
+                if (!"a".equals(m.getName()) || m.getReturnType() != String.class) {
+                    continue;
+                }
+                Class<?>[] params = m.getParameterTypes();
+                if (params.length < 3) {
+                    continue;
+                }
+                int n = params.length;
+                if (!Enum.class.isAssignableFrom(params[n - 3])
+                        || params[n - 2] != String.class
+                        || params[n - 1] != String.class) {
+                    continue;
+                }
+                installProtective(m, chain -> {
+                    int argCount = chain.getArgs().size();
+                    if (argCount >= 3) {
+                        Object enumArg = chain.getArg(argCount - 3);
+                        Object cnUrl = chain.getArg(argCount - 2);
+                        if (enumArg instanceof Enum<?>
+                                && "AI_AVATAR".equals(((Enum<?>) enumArg).name())) {
+                            String target = (cnUrl instanceof String
+                                    && ((String) cnUrl).startsWith("https://"))
+                                    ? (String) cnUrl
+                                    : CN_AI_AVATAR_HOST;
+                            if (logged.compareAndSet(false, true)) {
+                                info("routed AI_AVATAR host -> " + target);
+                            }
+                            return target;
+                        }
+                    }
+                    return chain.proceed();
+                });
+                hookedCount++;
+            }
+            if (hookedCount > 0) {
+                info("hooked nm.d.a for CN AI-Cloud host routing (" + hookedCount + " method(s))");
+            } else {
+                warn("nm.d.a(Enum, String, String) not matched on this MediaEditor build");
+            }
+        } catch (ClassNotFoundException e) {
+            warn("nm.d not found on this MediaEditor build");
+        } catch (Throwable t) {
+            error("failed to hook nm.d.a", t);
         }
     }
 
