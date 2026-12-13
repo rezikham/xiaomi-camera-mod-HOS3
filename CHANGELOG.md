@@ -2,6 +2,21 @@
 
 All notable changes to HyperCameraMod. The module follows a simple scheme: stable releases are tagged `v<version>`, development builds are published as the `CI-Release` pre-release.
 
+## [1.3.3-414] - 2026-12-13
+
+### Added
+
+- **RAW (`.dng`) EXIF visibility in MIUI Gallery & MediaStore (`DngExifFixer.java` + `ModuleMain.java`):**
+  - Hooked `DngCreator.writeImage` / `writeByteBuffer` / `writeInputStream` with a zero-copy pass-through header capture stream (`HeaderCaptureOutputStream`) that appends a standard `ExifIFD` (`0x8769`) sub-IFD (copying `ExposureTime`, `FNumber`, `ISOSpeedRatings`, `DateTimeOriginal`, `FocalLength`, `FocalLengthIn35mmFilm`, etc. from `IFD0`) at EOF and updates the `IFD0` pointer without touching pixel data. Verified on Xiaomi 14 Ultra (`aurora`, Camera `6.7.000280.0`): MediaStore `datetaken` and MIUI Gallery EXIF sheet now populate.
+- **Optional CN AI-Cloud server toggle (`LegendCloudHooks.java`, Settings):**
+  - Added opt-in **Use CN AI-Cloud Server** toggle (`legend_cloud_cn_host` / `debug.hyperlegend.cn_host`) routing `nm.d.a` `AI_AVATAR` to `https://avatar-ai.sec.miui.com`.
+- **CI stable release automation (`.github/workflows/build.yml`):**
+  - Tag pushes (`v*`) now build with the `versionCode` from `version.properties`, package `camera-mod-ksu-v<version>.zip`, extract release notes from `CHANGELOG.md`, and publish a stable GitHub Release automatically.
+
+### Changed
+
+- Cleaned up unused code (`EssentialService.java`, `M10rPost.java`), duplicate root `assets/`, and old docs; rewrote `README.md` for end users with a Root/Zygisk/LSPosed Requirements section.
+
 ## [1.3.2-413] - 2026-12-08
 
 ### Added

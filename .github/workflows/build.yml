@@ -66,9 +66,14 @@ jobs:
         # Use the versionCode (not the raw CI run number) in versionName and APK filenames
         # so the file name always matches what Android shows in App info.
         if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-          # Stable release: tag is the version, versionCode includes CI run for uniqueness
+          # Stable release: tag is the version, versionCode comes from version.properties
           VERSION_NAME="${GITHUB_REF_NAME#v}"
-          VERSION_CODE=$((BASE_VERSIONCODE * 100 + CI_NUM))
+          PROP_CODE=$(grep -E '^versionCode=' version.properties 2>/dev/null | cut -d'=' -f2 | tr -d '[:space:]')
+          if [[ -n "$PROP_CODE" ]]; then
+            VERSION_CODE="$PROP_CODE"
+          else
+            VERSION_CODE=$((BASE_VERSIONCODE * 100 + CI_NUM))
+          fi
         else
           VERSION_CODE=$((BASE_VERSIONCODE * 100 + CI_NUM))
           VERSION_NAME="${BASE_VERSION}-${VERSION_CODE}"
@@ -92,18 +97,24 @@ jobs:
         echo "branch=$(git rev-parse --abbrev-ref HEAD)" >> $GITHUB_OUTPUT
 
     - name: Rename APK with version (includes versionCode)
+      id: rename_apk
       run: |
         VERSION=${{ steps.calc_version.outputs.version_name }}
-        # module: io.rezikham.hypercameramod
+        if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          APK_NAME="HyperCameraMod-${VERSION}.apk"
+        else
+          APK_NAME="io.rezikham.hypercameramod-${VERSION}.apk"
+        fi
         find build/outputs/apk/release -name "*.apk" | while read f; do
-          mv "$f" "$(dirname "$f")/io.rezikham.hypercameramod-${VERSION}.apk"
+          mv "$f" "$(dirname "$f")/${APK_NAME}"
         done
+        echo "apk_name=${APK_NAME}" >> $GITHUB_OUTPUT
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
         name: hypercameramod-${{ steps.calc_version.outputs.version_name }}
-        path: build/outputs/apk/release/io.rezikham.hypercameramod-${{ steps.calc_version.outputs.version_name }}.apk
+        path: build/outputs/apk/release/${{ steps.rename_apk.outputs.apk_name }}
 
     - name: Clean old assets from CI-Release
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -194,5 +205,57 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-    # Stable releases are now manual (see RELEASE.md). CI only publishes to CI-Release.
-    # To create a stable release: tag locally, push tag, then manually create release from CHANGELOG.
+    - name: Package camera-mod-ksu zip
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      run: |
+        python3 - <<'PY'
+        import os, zipfile
+        version = "${{ steps.calc_version.outputs.version_name }}"
+        out_zip = f"build/outputs/camera-mod-ksu-v{version}.zip"
+        os.makedirs(os.path.dirname(out_zip), exist_ok=True)
+        root = "camera-mod-ksu"
+        with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+            for dirpath, _, filenames in os.walk(root):
+                for fn in sorted(filenames):
+                    full = os.path.join(dirpath, fn)
+                    rel = os.path.relpath(full, root)
+                    zi = zipfile.ZipInfo(rel)
+                    mode = 0o755 if fn.endswith(".sh") else 0o644
+                    zi.external_attr = (mode & 0xFFFF) << 16
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    with open(full, "rb") as f:
+                        zf.writestr(zi, f.read())
+        print("Created", out_zip)
+        PY
+
+    - name: Extract changelog notes
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      run: |
+        python3 - <<'PY'
+        import os, re
+        version = "${{ steps.calc_version.outputs.version_name }}"
+        out_md = "build/outputs/release_notes.md"
+        os.makedirs(os.path.dirname(out_md), exist_ok=True)
+        text = open("CHANGELOG.md", encoding="utf-8").read()
+        pattern = re.compile(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", re.M | re.S)
+        m = pattern.search(text)
+        notes = m.group(1).strip() if m else f"HyperCameraMod {version}"
+        with open(out_md, "w", encoding="utf-8") as f:
+            f.write(notes + "\n")
+        print(notes)
+        PY
+
+    - name: Create Stable Release
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ github.ref_name }}
+        name: "HyperCameraMod ${{ steps.calc_version.outputs.version_name }}"
+        body_path: build/outputs/release_notes.md
+        draft: false
+        prerelease: false
+        files: |
+          build/outputs/apk/release/HyperCameraMod-${{ steps.calc_version.outputs.version_name }}.apk
+          build/outputs/camera-mod-ksu-v${{ steps.calc_version.outputs.version_name }}.zip
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
