@@ -162,6 +162,7 @@ public class ModuleMain extends XposedModule {
     private volatile boolean styleHooked;
     private volatile boolean textHooked;
     private volatile boolean paletteCaptureHooked;
+    private volatile boolean dngExifHooked;
     private volatile boolean galleryHooked;
     private volatile boolean mediaEditorHooked;
     private volatile boolean menuExpandHooked;
@@ -233,6 +234,7 @@ public class ModuleMain extends XposedModule {
         installLegendHook(loader);
         installStyleHook(loader);
         installPaletteCaptureHook(loader);
+        installDngExifHook();
         installLeicaLooksEntries(loader);
         installFilterStripEntries(loader);
         installMenuExpandHook(loader);
@@ -4233,6 +4235,55 @@ public class ModuleMain extends XposedModule {
             return null;
         }
         return clause;
+    }
+
+    private void installDngExifHook() {
+        if (dngExifHooked) {
+            return;
+        }
+        try {
+            Class<?> dngCls = android.hardware.camera2.DngCreator.class;
+            Method[] methods = {
+                    dngCls.getDeclaredMethod("writeImage",
+                            java.io.OutputStream.class, android.media.Image.class),
+                    dngCls.getDeclaredMethod("writeByteBuffer",
+                            java.io.OutputStream.class, android.util.Size.class,
+                            java.nio.ByteBuffer.class, long.class),
+                    dngCls.getDeclaredMethod("writeInputStream",
+                            java.io.OutputStream.class, android.util.Size.class,
+                            java.io.InputStream.class, long.class)
+            };
+            for (Method m : methods) {
+                final int paramCount = m.getParameterCount();
+                hook(m).intercept(chain -> {
+                    Object arg0 = chain.getArg(0);
+                    if (!(arg0 instanceof java.io.OutputStream)
+                            || arg0 instanceof DngExifFixer.HeaderCaptureOutputStream) {
+                        return chain.proceed();
+                    }
+                    java.io.OutputStream origOut = (java.io.OutputStream) arg0;
+                    DngExifFixer.HeaderCaptureOutputStream tee =
+                            new DngExifFixer.HeaderCaptureOutputStream(origOut);
+                    Object[] newArgs = new Object[paramCount];
+                    newArgs[0] = tee;
+                    for (int i = 1; i < paramCount; i++) {
+                        newArgs[i] = chain.getArg(i);
+                    }
+                    Object res = chain.proceed(newArgs);
+                    try {
+                        DngExifFixer.appendExifIfd(
+                                origOut, tee.getHeader(), tee.getHeaderLen(), tee.getTotalBytes());
+                    } catch (Throwable t) {
+                        log(Log.WARN, TAG, "DngCreator ExifIFD hook failed: " + t);
+                    }
+                    return res;
+                });
+            }
+            dngExifHooked = true;
+            log(Log.INFO, TAG, "installed DngCreator ExifIFD hook");
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "cannot install DngCreator ExifIFD hook: " + t);
+        }
     }
 
     // ---- telling the user ---------------------------------------------------------------------
