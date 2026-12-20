@@ -47,6 +47,10 @@ Target: Xiaomi 14 Ultra (`aurora`, `1c4e4dec`, SM8650 / HTP V75, HyperOS 3, Came
 - **EXIF / XMP / XML Parity Audit (18PM vs 14U):**
   - **Essential / Legendary tag (`0x88b0`):** `ExifUtils.injectLegendMode` writes `IFD0:0x88b0` (`1=M9`, `2=M3`, `3=M10R`) on all Essential captures; `EssentialProcessor.copyExif()` also preserves `APP1` XMP segments.
   - **18PM `FullLinkEditableJpeg` & `LegendMsg`:** 18PM `jpegrAggr.so` / `heifedit.so` embed `FilterBeanMsg` (`filterScript`, `miCamStyle`, `generalFilterId`) and `LegendMsg` (`Legend.MONOPAN`) protobufs referenced via `http://ns.xiaomi.com/photos/1.0/camera/reedit` + `MiCamera:XMPMeta`. Scanning all dexes of 14U's `MIUIGalleryGlobal.apk` and 14U's `jpegrAggr.so` / `heifedit.so` confirmed neither `FilterBeanMsg` nor `LegendMsg` exists on 14U, so `0x88b0` in IFD0 is the active Gallery-recognized Essential tag on 14U.
+  - **JPEG `ReEditDataBeanMsg` static verification (`MiMediaEditor 2.10.40.7`, `o5.a`, `r5.d`, `r5.h`, `pc.b`, `b00.g`, `h00.a`):**
+    - Physical byte order: `[Primary JPEG .. FF D9] + [ReEditDataBeanMsg payload] + [subimages / MotionPhoto MP4]` with `micamedit:version="1"`, `micamedit:offset = payload.length + trailerLen`, `micamedit:len = payload.length`, and `ExifIFD 0x88A4` (`reedit`, `TYPE_BYTE = 1`).
+    - `FilterBeanMsg` uses `filterId = 1` (`原图`), `renderType = "513"`, `filterFunc = "APPLY_FILTER"`, and `colorParam = "@StyleAdjustEffect;...[@BlackMistEffect|@WhiteMistEffect]"`.
+    - `PaletteProcessor` + `ReEditWriter` + `ExifUtils` (`findExifThumbnailSlot` / `overwriteExifThumbnailInPlace`) now emit this layout by default (kill-switch: `setprop camera.feature.reedit 0`) and sync the `IFD1` EXIF thumbnail in place. Status: `static-verified` (host Gradle + JVM/`exiftool` round-trip verified; pending Tier-2 shot on test device).
 
 ---
 

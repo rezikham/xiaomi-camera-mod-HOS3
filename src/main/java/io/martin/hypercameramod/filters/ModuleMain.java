@@ -97,6 +97,14 @@ public class ModuleMain extends XposedModule {
                     "E9.i", "c",
                     "com.android.camera.features.mode.capture.d", "M", "Y", "G",
                     "h2.a", "a", "x", "s2.t", "Ei.q", "b", "com.xiaomi.camera.effect.EffectController", "q"),
+            // Camera 6.7.000480.0 (Xiaomi 15 dada, HyperOS 4.0.8.0).
+            new Profile("6.7.000480", "Zj.i0", "d",
+                    "q3.b", "b", "l", "c", "e", "d", "g", "h", "i",
+                    "com.xiaomi.camera.cloudfilter.R$string", null,
+                    "com.android.camera.fragment.i0", "Bt",
+                    "L9.f", "c",
+                    "com.android.camera.features.mode.capture.d", "O", "Y", "G",
+                    "o2.a", "a", "x", "D2.W", "Vj.k", "b", "com.xiaomi.camera.effect.EffectController", "q"),
             // Camera 6.8.002230.0 (Xiaomi 18 Pro Max, HyperOS 4). The list/item/workspace
             // names are verified; the panel, Looks table and registry lookup are the best
             // static candidates (the strip-order hook may log a failure on this build).
@@ -752,7 +760,12 @@ public class ModuleMain extends XposedModule {
     // films out. When the films are missing after that, build it again from the local list.
     private void installComponentHook(ClassLoader loader, Resolved resolved) {
         try {
-            Class<?> cls = Class.forName("w2.P", false, loader);
+            Class<?> cls;
+            try {
+                cls = Class.forName("w2.P", false, loader);
+            } catch (ClassNotFoundException e) {
+                cls = Class.forName("D2.W", false, loader);
+            }
             Method build = cls.getDeclaredMethod("c", int.class, Map.class);
             Method items = cls.getMethod("getItems");
             hook(build).intercept(chain -> {
@@ -793,7 +806,7 @@ public class ModuleMain extends XposedModule {
                 }
                 return result;
             });
-            log(Log.INFO, TAG, "hooked w2.P.c (filter component)");
+            log(Log.INFO, TAG, "hooked " + cls.getName() + ".c (filter component)");
         } catch (Throwable t) {
             log(Log.WARN, TAG, "cannot hook the filter component: " + t);
         }

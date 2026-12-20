@@ -116,6 +116,28 @@ public final class PaletteProcessor {
                 return null;
             }).get();
 
+            byte[] newThumbBytes = null;
+            int[] thumbSlot = ExifUtils.findExifThumbnailSlot(srcBytes);
+            if (thumbSlot != null) {
+                Bitmap thumbBm = null;
+                try {
+                    thumbBm = Bitmap.createScaledBitmap(bm, thumbSlot[4], thumbSlot[5], true);
+                    for (int q : new int[]{85, 70, 55, 40}) {
+                        ByteArrayOutputStream tBaos = new ByteArrayOutputStream(thumbSlot[1]);
+                        if (thumbBm.compress(Bitmap.CompressFormat.JPEG, q, tBaos)
+                                && tBaos.size() <= thumbSlot[1]) {
+                            newThumbBytes = tBaos.toByteArray();
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (thumbBm != null && thumbBm != bm && !thumbBm.isRecycled()) {
+                        thumbBm.recycle();
+                    }
+                }
+            }
+
             ByteArrayOutputStream baos = new ByteArrayOutputStream(srcBytes.length);
             if (!bm.compress(Bitmap.CompressFormat.JPEG, 96, baos)) {
                 Log.w(TAG, "JPEG compress failed");
@@ -125,6 +147,13 @@ public final class PaletteProcessor {
             bm = null;
 
             byte[] outBytes = preserveJpegMetadata(srcBytes, baos.toByteArray());
+            if (newThumbBytes != null) {
+                int[] outSlot = ExifUtils.findExifThumbnailSlot(outBytes);
+                ExifUtils.overwriteExifThumbnailInPlace(outBytes, outSlot, newThumbBytes);
+            }
+            if (ReEditWriter.enabled()) {
+                outBytes = ReEditWriter.append(outBytes, srcBytes, 1, styleClause, "");
+            }
             Log.i(TAG, "applied " + styleClause + " (" + w + "x" + h + ") in "
                     + (SystemClock.elapsedRealtime() - startMs) + " ms");
             return outBytes;
@@ -225,24 +254,9 @@ public final class PaletteProcessor {
         out.write(encoded, 2, encoded.length - 2);
 
         // Preserve any trailing data after primary EOI in src
-        if (sosOffset > 0) {
-            int p = sosOffset;
-            while (p + 1 < src.length) {
-                if ((src[p] & 0xFF) == 0xFF) {
-                    int next = src[p + 1] & 0xFF;
-                    if (next == 0xD9) {
-                        int trailerStart = p + 2;
-                        if (trailerStart < src.length) {
-                            out.write(src, trailerStart, src.length - trailerStart);
-                        }
-                        break;
-                    }
-                    // Skip stuffed 0xFF 0x00 and RST0..RST7 (0xD0..0xD7)
-                    p += 2;
-                    continue;
-                }
-                p++;
-            }
+        int primaryEnd = ReEditWriter.findPrimaryEoiEnd(src);
+        if (primaryEnd < src.length) {
+            out.write(src, primaryEnd, src.length - primaryEnd);
         }
         return out.toByteArray();
     }

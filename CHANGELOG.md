@@ -2,6 +2,19 @@
 
 All notable changes to HyperCameraMod. The module follows a simple scheme: stable releases are tagged `v<version>`, development builds are published as the `CI-Release` pre-release.
 
+## [1.4.0-415] - 2026-12-21
+
+### Added
+
+- **Xiaomi 15 (`dada`) & Camera `6.7.000480.0` support:**
+  - Added verified `6.7.000480` profile in `HyperFilmFilters` (`Zj.i0.d`, `q3.b`, `com.android.camera.fragment.i0.Bt`, `L9.f.c/d`, `com.android.camera.features.mode.capture.d`, `o2.a`, `D2.W`, `Vj.k.b`, `EffectController.q`) with `D2.W.c` filter component fallback.
+  - Added `6.7.000480.0` fallbacks in `HyperCameraMod` (`ModuleMain.java`) for Leica Looks M3/M9/M10R preview & capture (`w3.c`, `L9.f`, `L9.f$a`, `q3.b`, `Zj.i0`, `EffectController.e0` -> `lastLegend`), Colour Styles (`z2.m`), Mode Order (`C2.H0`), Palette capture hook (`u9.r0`, `u9.a0`, `sa.s0`, `sa.o0`, `sa.r0`, `cw.g`, `q3.b`), active camera module tracking (`com.android.camera.module.w`/`b0.getModuleIndex`), and Essential preview engine mapping (`aw.d`/`Yv.s`).
+  - *Known WIP on `6.7.000480.0`:* Leica Moment mode (`256`) live GPU preview (`Yv.s.r1` / `FilterRenderer`) is still being investigated; M3/M9 capture in Leica Moment and M3/M9/M10R live preview + capture in Leica Looks are working.
+- **Palette/Parameters EXIF, XMP & `ReEditDataBeanMsg` (`ReEditWriter.java`, `ExifUtils.java`, `PaletteProcessor.java`):**
+  - Enabled `ReEditWriter` by default (`camera.feature.reedit`, kill-switch `0`), inserting `ReEditDataBeanMsg` after primary `FF D9` before trailing MotionPhoto/depth data with XMP `APP1` creation/upsert (`micamedit:offset`, `micamedit:len`).
+  - Added zero-offset-shift `IFD1` EXIF thumbnail sync (`ExifUtils.overwriteExifThumbnailInPlace`).
+  - Preserved trailing `@BlackMistEffect`/`@WhiteMistEffect` Soft Light clauses in `extractStyleAdjustClause()` and updated `hasHalFilterPlugin()` to verify `"StyleAdjustEffect"` in `libMiPhotoFilter.so` (+ `camera.feature.palette.force_app=1` override).
+
 ## [1.3.3-414] - 2026-12-13
 
 ### Added

@@ -633,6 +633,112 @@ public final class ExifUtils {
         }
     }
 
+    /**
+     * Locates the embedded JPEG thumbnail inside EXIF {@code IFD1} for zero-offset-shift in-place
+     * replacement. Returns {@code [thumbAbsOffset, maxLen, lenValueAbsOffset, isBigEndian, w, h]}
+     * or {@code null} if no valid {@code IFD1} thumbnail slot exists.
+     */
+    public static int[] findExifThumbnailSlot(byte[] jpeg) {
+        if (!isJpeg(jpeg)) {
+            return null;
+        }
+        int[] exifSeg = findExifApp1Segment(jpeg);
+        if (exifSeg == null) {
+            return null;
+        }
+        int tiffOffset = exifSeg[0] + 10;
+        int tiffLength = exifSeg[1] - 8;
+        if (tiffLength < 8 || tiffOffset + tiffLength > jpeg.length) {
+            return null;
+        }
+        ByteOrder order = jpeg[tiffOffset] == 'M' ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        int ifd0 = read32(jpeg, tiffOffset + 4, order);
+        if (ifd0 < 0 || ifd0 + 2 > tiffLength) {
+            return null;
+        }
+        int ifd0Count = read16(jpeg, tiffOffset + ifd0, order);
+        int nextPtr = ifd0 + 2 + ifd0Count * 12;
+        if (ifd0Count < 0 || nextPtr + 4 > tiffLength) {
+            return null;
+        }
+        int ifd1 = read32(jpeg, tiffOffset + nextPtr, order);
+        if (ifd1 <= 0 || ifd1 + 2 > tiffLength) {
+            return null;
+        }
+        int ifd1Count = read16(jpeg, tiffOffset + ifd1, order);
+        int ifd1Entries = ifd1 + 2;
+        if (ifd1Count < 0 || ifd1Entries + ifd1Count * 12 > tiffLength) {
+            return null;
+        }
+        int thumbRelOffset = -1;
+        int thumbLen = -1;
+        int lenValueAbsOffset = -1;
+        for (int n = 0; n < ifd1Count; n++) {
+            int entryAbs = tiffOffset + ifd1Entries + n * 12;
+            int tag = read16(jpeg, entryAbs, order);
+            if (tag == 0x0201) {
+                thumbRelOffset = read32(jpeg, entryAbs + 8, order);
+            } else if (tag == 0x0202) {
+                thumbLen = read32(jpeg, entryAbs + 8, order);
+                lenValueAbsOffset = entryAbs + 8;
+            }
+        }
+        if (thumbRelOffset <= 0 || thumbLen <= 32 || lenValueAbsOffset < 0
+                || thumbRelOffset + thumbLen > tiffLength) {
+            return null;
+        }
+        int thumbAbs = tiffOffset + thumbRelOffset;
+        if ((jpeg[thumbAbs] & 0xFF) != 0xFF || (jpeg[thumbAbs + 1] & 0xFF) != 0xD8) {
+            return null;
+        }
+        int thumbW = -1;
+        int thumbH = -1;
+        int p = thumbAbs + 2;
+        int end = thumbAbs + thumbLen;
+        while (p + 4 <= end && (jpeg[p] & 0xFF) == 0xFF) {
+            int marker = jpeg[p + 1] & 0xFF;
+            if (marker == 0xDA || marker == 0xD9) {
+                break;
+            }
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
+                p += 2;
+                continue;
+            }
+            int segLen = ((jpeg[p + 2] & 0xFF) << 8) | (jpeg[p + 3] & 0xFF);
+            if (segLen < 2 || p + 2 + segLen > end) {
+                break;
+            }
+            if ((marker == 0xC0 || marker == 0xC1 || marker == 0xC2) && segLen >= 7) {
+                thumbH = ((jpeg[p + 5] & 0xFF) << 8) | (jpeg[p + 6] & 0xFF);
+                thumbW = ((jpeg[p + 7] & 0xFF) << 8) | (jpeg[p + 8] & 0xFF);
+                break;
+            }
+            p += 2 + segLen;
+        }
+        if (thumbW <= 0 || thumbH <= 0) {
+            return null;
+        }
+        return new int[]{thumbAbs, thumbLen, lenValueAbsOffset,
+                order == ByteOrder.BIG_ENDIAN ? 1 : 0, thumbW, thumbH};
+    }
+
+    /**
+     * Overwrites an existing EXIF {@code IFD1} thumbnail slot in place without shifting any TIFF
+     * offsets, zero-filling any unused tail bytes and updating {@code JPEGInterchangeFormatLength}.
+     */
+    public static void overwriteExifThumbnailInPlace(byte[] jpeg, int[] slot, byte[] newThumb) {
+        if (jpeg == null || slot == null || newThumb == null
+                || newThumb.length < 16 || newThumb.length > slot[1]) {
+            return;
+        }
+        System.arraycopy(newThumb, 0, jpeg, slot[0], newThumb.length);
+        for (int k = slot[0] + newThumb.length; k < slot[0] + slot[1]; k++) {
+            jpeg[k] = 0;
+        }
+        ByteOrder order = slot[3] == 1 ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        put32(jpeg, slot[2], newThumb.length, order);
+    }
+
     /** Sets ExifIFD XiaomiCvSessionkeyType (0x889F, BYTE) so Gallery shows the matching Leica style. */
     public static byte[] setCvSessionKeyType(byte[] jpeg, int value) {
         if (!isJpeg(jpeg)) {

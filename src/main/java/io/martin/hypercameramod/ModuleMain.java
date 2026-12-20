@@ -97,6 +97,7 @@ public class ModuleMain extends XposedModule {
 
     private static final StyleProfile[] STYLE_PROFILES = {
             new StyleProfile("6.7", "s2.m", "com.android.camera.data.data.d", "o", "r"),
+            new StyleProfile("6.7.000480", "z2.m", "com.android.camera.data.data.d", "o", "r"),
     };
     private static final String STYLE_ORIGINAL = "2";
     private static final String STYLE_AUTHENTIC = "1";
@@ -616,7 +617,12 @@ public class ModuleMain extends XposedModule {
             return;
         }
         try {
-            Class<?> list = Class.forName("v2.S", false, loader);
+            Class<?> list;
+            try {
+                list = Class.forName("v2.S", false, loader);
+            } catch (ClassNotFoundException e) {
+                list = Class.forName("C2.H0", false, loader);
+            }
             Method order = null;
             for (Method m : list.getDeclaredMethods()) {
                 if (m.getName().equals("y") && m.getReturnType() == int[].class
@@ -629,7 +635,7 @@ public class ModuleMain extends XposedModule {
             }
             hook(order).intercept(chain -> {
                 Object result = chain.proceed();
-                if (!(result instanceof int[] modes) || !essentialStdEnabled()) {
+                if (!(result instanceof int[] modes) || !essentialStdEnabled() || leicaThemeEnabled()) {
                     return result;
                 }
                 for (int mode : modes) {
@@ -1038,11 +1044,65 @@ public class ModuleMain extends XposedModule {
     private boolean hasHalFilterPlugin() {
         Boolean cached = halFilterPluginPresent;
         if (cached == null) {
-            cached = new java.io.File("/odm/lib64/camera/plugins/com.xiaomi.plugin.filter.so")
-                    .exists();
+            boolean forceApp = false;
+            try {
+                Class<?> sp = Class.forName("android.os.SystemProperties");
+                forceApp = "1".equals(sp.getMethod("get", String.class, String.class)
+                        .invoke(null, "camera.feature.palette.force_app", "0"));
+            } catch (Throwable ignored) {
+            }
+            if (forceApp) {
+                cached = false;
+            } else {
+                boolean pluginExists = new java.io.File(
+                        "/odm/lib64/camera/plugins/com.xiaomi.plugin.filter.so").exists();
+                cached = pluginExists && halLibHasStyleAdjust();
+            }
             halFilterPluginPresent = cached;
         }
         return cached;
+    }
+
+    private static boolean halLibHasStyleAdjust() {
+        byte[] needle = "StyleAdjustEffect".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        String[] candidates = {
+                "/odm/lib64/libMiPhotoFilter.so",
+                "/vendor/lib64/libMiPhotoFilter.so"
+        };
+        for (String path : candidates) {
+            java.io.File f = new java.io.File(path);
+            if (!f.isFile() || !f.canRead()) {
+                continue;
+            }
+            try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[65536];
+                int overlap = 0;
+                int n;
+                while ((n = in.read(buf, overlap, buf.length - overlap)) > 0) {
+                    int total = overlap + n;
+                    if (indexOfBytes(buf, total, needle) >= 0) {
+                        return true;
+                    }
+                    overlap = Math.min(needle.length - 1, total);
+                    System.arraycopy(buf, total - overlap, buf, 0, overlap);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    private static int indexOfBytes(byte[] hay, int hayLen, byte[] needle) {
+        outer:
+        for (int i = 0; i <= hayLen - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (hay[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
     }
 
     private void applyPaletteToFile(java.io.File file) {
@@ -1442,10 +1502,17 @@ public class ModuleMain extends XposedModule {
                 Object key = chain.getArg(0);
                 if (key instanceof CaptureRequest.Key<?> requestKey
                         && LEGEND_MODE_KEY.equals(requestKey.getName())
-                        && chain.getArg(1) instanceof Number number
-                        && number.byteValue() != 0) {
-                    lastLegend = number.byteValue();
-                    lastLegendTime = android.os.SystemClock.elapsedRealtime();
+                        && chain.getArg(1) instanceof Number number) {
+                    byte v = number.byteValue();
+                    if (v != 0) {
+                        lastLegend = v;
+                        lastLegendTime = android.os.SystemClock.elapsedRealtime();
+                        if (!essentialPreviewApplied || essentialPreviewStyle != v) {
+                            syncEssentialPreview(v);
+                        }
+                    } else if (essentialPreviewApplied) {
+                        clearEssentialPreview();
+                    }
                 }
                 return chain.proceed();
             });
@@ -1555,9 +1622,23 @@ public class ModuleMain extends XposedModule {
             // that stylizationType 2 means Original portrait and not the Photo colour style,
             // and must release the HAL bokeh bypass when leaving Portrait mode.
             try {
-                Class<?> moduleBase = Class.forName("z3.a", false, loader);
-                Class<?> moduleInterface = Class.forName("z3.r", false, loader);
-                Method getModuleId = moduleInterface.getMethod("getModuleId");
+                Class<?> moduleBase;
+                Class<?> moduleInterface;
+                try {
+                    moduleBase = Class.forName("z3.a", false, loader);
+                    moduleInterface = Class.forName("z3.r", false, loader);
+                } catch (ClassNotFoundException e) {
+                    moduleBase = Class.forName("com.android.camera.module.w", false, loader);
+                    moduleInterface = Class.forName("com.android.camera.module.b0", false, loader);
+                }
+                Method resolvedGetModuleId;
+                try {
+                    resolvedGetModuleId = moduleInterface.getMethod("getModuleId");
+                } catch (NoSuchMethodException e) {
+                    resolvedGetModuleId = moduleInterface.getMethod("getModuleIndex");
+                }
+                final Method getModuleId = resolvedGetModuleId;
+                int hookedModules = 0;
                 for (Method m : moduleBase.getDeclaredMethods()) {
                     if (!m.getName().equals("s") || m.getParameterCount() != 1) {
                         continue;
@@ -1585,8 +1666,48 @@ public class ModuleMain extends XposedModule {
                         }
                         return res;
                     });
+                    hookedModules++;
                 }
-                log(Log.INFO, TAG, "tracking the active camera module for Original Portrait");
+                if (hookedModules == 0) {
+                    for (Method m : moduleBase.getDeclaredMethods()) {
+                        if (java.lang.reflect.Modifier.isAbstract(m.getModifiers())) {
+                            continue;
+                        }
+                        boolean match = m.getParameterCount() == 0
+                                && (m.getName().equals("init")
+                                || m.getName().equals("onRenderEngineCreate")
+                                || m.getName().equals("resumePreview"));
+                        if (!match) {
+                            continue;
+                        }
+                        hook(m).intercept(chain -> {
+                            int id = -1;
+                            try {
+                                id = (Integer) getModuleId.invoke(chain.getThisObject());
+                                currentModuleId = id;
+                                if (id != MODE_PORTRAIT) {
+                                    setHalBokehBypass(false);
+                                    lastOriginalPortrait = false;
+                                    lastOriginalPortraitTime = 0;
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            Object res = chain.proceed();
+                            try {
+                                if (id == ESSENTIAL_MODE) {
+                                    syncEssentialPreview(resolveEssentialStyle());
+                                } else if (id != -1 && essentialPreviewApplied) {
+                                    clearEssentialPreview();
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            return res;
+                        });
+                        hookedModules++;
+                    }
+                }
+                log(Log.INFO, TAG, "tracking the active camera module for Original Portrait (hooked="
+                        + hookedModules + ")");
             } catch (Throwable t) {
                 log(Log.WARN, TAG, "cannot track the active camera module: " + t);
             }
@@ -1834,8 +1955,12 @@ public class ModuleMain extends XposedModule {
                             // The CMOS title string is not in this build's resources: the
                             // module supplies it (see installTextHook).
                             title.setInt(entry, ASSET_TEXT_BASE);
-                            alias.setInt(entry, swap(strings, alias.getInt(ccd), "legend_ccd_alias",
-                                    "legend_cmos_alias"));
+                            if ("6.7.000480".equals(profile.name())) {
+                                alias.setInt(entry, ASSET_TEXT_BASE);
+                            } else {
+                                alias.setInt(entry, swap(strings, alias.getInt(ccd), "legend_ccd_alias",
+                                        "legend_cmos_alias"));
+                            }
                             intro.setInt(entry, swap(strings, intro.getInt(ccd), "m9", "m10r"));
                             image.setInt(entry, swap(images, image.getInt(ccd), "m9", "m10r"));
                             template.setInt(entry, ASSET_ICON_BASE);
@@ -1943,6 +2068,20 @@ public class ModuleMain extends XposedModule {
                     return "CMOS";
                 }
             });
+            Method getString = Resources.class.getDeclaredMethod("getString", int.class);
+            hook(getString).intercept(chain -> {
+                int id = (Integer) chain.getArg(0);
+                if ((id & 0xFFFF0000) != ASSET_TEXT_BASE) {
+                    return chain.proceed();
+                }
+                try {
+                    Application app = currentApplication();
+                    Resources own = app.getPackageManager().getResourcesForApplication(moduleInfo);
+                    return own.getString(R.string.m10r_title);
+                } catch (Throwable t) {
+                    return "CMOS";
+                }
+            });
             textHooked = true;
         } catch (Throwable t) {
             log(Log.WARN, TAG, "cannot hook Resources.getText: " + t);
@@ -1997,6 +2136,8 @@ public class ModuleMain extends XposedModule {
     private volatile boolean essentialPreviewApplied;
     private volatile byte essentialPreviewStyle;
     private static volatile java.lang.reflect.Field EFFECT_CONTROLLER_ENGINE;
+    private static volatile Object LAST_RENDER_ENGINE;
+    private static volatile Method EFFECT_CONTROLLER_SET_EFFECT;
     private static volatile Object RENDERER_FILTER_ENUM;
     private static volatile java.lang.reflect.Method ENGINE_ADD_RENDERER;
     private static volatile java.lang.reflect.Method ENGINE_SET_ATTR;
@@ -2031,10 +2172,25 @@ public class ModuleMain extends XposedModule {
             return;
         }
         try {
-            Class<?> enums = Class.forName("p3.d", false, loader);
-            Class<?> looks = Class.forName("E9.h", false, loader);
-            Class<?> config = Class.forName("E9.h$a", false, loader);
-            Class<?> item = Class.forName("j3.b", false, loader);
+            Class<?> enums;
+            Class<?> looks;
+            Class<?> config;
+            Class<?> item;
+            String standardListName = "Ii.i0";
+            String stockItemName = "j3.b";
+            try {
+                enums = Class.forName("p3.d", false, loader);
+                looks = Class.forName("E9.h", false, loader);
+                config = Class.forName("E9.h$a", false, loader);
+                item = Class.forName("j3.b", false, loader);
+            } catch (ClassNotFoundException e) {
+                enums = Class.forName("w3.c", false, loader);
+                looks = Class.forName("L9.f", false, loader);
+                config = Class.forName("L9.f$a", false, loader);
+                item = Class.forName("q3.b", false, loader);
+                standardListName = "Zj.i0";
+                stockItemName = "q3.b";
+            }
             Method back = looks.getDeclaredMethod("c");
             Method build = looks.getDeclaredMethod("b", enums, int.class, config);
             Object[] values = enums.getEnumConstants();
@@ -2090,12 +2246,12 @@ public class ModuleMain extends XposedModule {
             final Object[] stockItems = new Object[2];
             final Field[] stockFields = new Field[6];
             try {
-                Class<?> standardList = Class.forName("Ii.i0", false, loader);
+                Class<?> standardList = Class.forName(standardListName, false, loader);
                 Method d = standardList.getDeclaredMethod("d");
                 d.setAccessible(true);
                 Object source = d.invoke(null);
                 if (source instanceof java.util.List<?> list) {
-                    Class<?> stockItem = Class.forName("j3.b", false, loader);
+                    Class<?> stockItem = Class.forName(stockItemName, false, loader);
                     stockFields[0] = field(stockItem, "b");
                     stockFields[1] = field(stockItem, "c");
                     stockFields[2] = field(stockItem, "e");
@@ -2752,25 +2908,29 @@ public class ModuleMain extends XposedModule {
     // those two names.
     private void installPreviewLutHook(ClassLoader loader) {
         try {
-            Class<?> loaderClass;
             try {
-                loaderClass = Class.forName("Xu.g", false, loader);
-            } catch (ClassNotFoundException ignored) {
-                loaderClass = Class.forName("xo.g", false, loader);
+                Class<?> loaderClass;
+                try {
+                    loaderClass = Class.forName("Xu.g", false, loader);
+                } catch (ClassNotFoundException ignored) {
+                    loaderClass = Class.forName("xo.g", false, loader);
+                }
+                Method fromRaw = loaderClass.getDeclaredMethod("b",
+                        android.content.Context.class, String.class);
+                Method fromFile = loaderClass.getDeclaredMethod("a", String.class);
+                hook(fromRaw).intercept(chain -> {
+                    String name = (String) chain.getArg(1);
+                    Bitmap bm = previewLut(name);
+                    return bm != null ? bm : chain.proceed();
+                });
+                hook(fromFile).intercept(chain -> {
+                    String path = (String) chain.getArg(0);
+                    Bitmap bm = previewLutFromPath(path);
+                    return bm != null ? bm : chain.proceed();
+                });
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "cannot hook Xu.g: " + t);
             }
-            Method fromRaw = loaderClass.getDeclaredMethod("b",
-                    android.content.Context.class, String.class);
-            Method fromFile = loaderClass.getDeclaredMethod("a", String.class);
-            hook(fromRaw).intercept(chain -> {
-                String name = (String) chain.getArg(1);
-                Bitmap bm = previewLut(name);
-                return bm != null ? bm : chain.proceed();
-            });
-            hook(fromFile).intercept(chain -> {
-                String path = (String) chain.getArg(0);
-                Bitmap bm = previewLutFromPath(path);
-                return bm != null ? bm : chain.proceed();
-            });
             // The GL renderer's own LUT resolver is the path that actually runs
             // in the camera app UID. It cannot read /data/vendor/camera, so give
             // it the APK asset bitmap directly.
@@ -2813,6 +2973,7 @@ public class ModuleMain extends XposedModule {
                 EFFECT_CONTROLLER_GET = ec.getDeclaredMethod("getInstance");
                 EFFECT_CONTROLLER_FILTER = ec.getDeclaredField("mEffectId");
             }
+            EFFECT_CONTROLLER_SET_EFFECT = setEffect;
             EFFECT_CONTROLLER_FILTER.setAccessible(true);
             hook(setEffect).intercept(chain -> {
                 int id = (Integer) chain.getArg(0);
@@ -2820,10 +2981,15 @@ public class ModuleMain extends XposedModule {
                 if (ordinal == LOOK_M3 || ordinal == LOOK_M9 || ordinal == LOOK_M10R) {
                     ACTIVE_LOOK = ordinal;
                     ACTIVE_LOOK_AT = System.currentTimeMillis();
+                    lastLegend = (byte) (ordinal == LOOK_M3 ? 2 : ordinal == LOOK_M10R ? 3 : 1);
+                    lastLegendTime = android.os.SystemClock.elapsedRealtime();
                     log(Log.INFO, TAG, "effect filter id=" + id
                             + " ordinal=" + ordinal);
                 } else if (ACTIVE_LOOK != 0) {
                     ACTIVE_LOOK = 0;
+                    if (currentModuleId != ESSENTIAL_MODE) {
+                        lastLegend = 0;
+                    }
                     log(Log.INFO, TAG, "effect filter cleared by e0 id=" + id);
                 }
                 Object res = chain.proceed();
@@ -2933,22 +3099,41 @@ public class ModuleMain extends XposedModule {
         }
         try {
             Class<?> ec = Class.forName("com.xiaomi.camera.effect.EffectController", false, loader);
+            if (EFFECT_CONTROLLER_GET == null) {
+                EFFECT_CONTROLLER_GET = ec.getDeclaredMethod("u");
+            }
             Field engineField = ec.getDeclaredField("V");
             engineField.setAccessible(true);
             EFFECT_CONTROLLER_ENGINE = engineField;
 
-            Class<?> rendererType = Class.forName("Uu.d", false, loader);
+            Class<?> rendererType;
+            Class<?> renderEngine;
+            String addRendererName = "V0";
+            String setAttrName = "d1";
+            String setEnabledName = "Y0";
+            String filterInfoName = "j3.b";
+            try {
+                rendererType = Class.forName("Uu.d", false, loader);
+                renderEngine = Class.forName("Su.w", false, loader);
+            } catch (ClassNotFoundException e) {
+                rendererType = Class.forName("aw.d", false, loader);
+                renderEngine = Class.forName("Yv.s", false, loader);
+                addRendererName = "x1";
+                setAttrName = "r1";
+                setEnabledName = "l1";
+                filterInfoName = "q3.b";
+            }
             @SuppressWarnings({"unchecked", "rawtypes"})
             Object filterEnum = Enum.valueOf((Class<Enum>) rendererType, "RENDERER_FILTER");
             RENDERER_FILTER_ENUM = filterEnum;
 
-            Class<?> renderEngine = Class.forName("Su.w", false, loader);
-            ENGINE_ADD_RENDERER = renderEngine.getMethod("V0", rendererType);
-            ENGINE_SET_ATTR = renderEngine.getMethod("d1", rendererType, Object[].class);
-            ENGINE_SET_ENABLED = renderEngine.getMethod("Y0", rendererType, boolean.class);
+            ENGINE_ADD_RENDERER = addRendererName != null
+                    ? renderEngine.getMethod(addRendererName, rendererType) : null;
+            ENGINE_SET_ATTR = renderEngine.getMethod(setAttrName, rendererType, Object[].class);
+            ENGINE_SET_ENABLED = renderEngine.getMethod(setEnabledName, rendererType, boolean.class);
 
             try {
-                Class<?> filterInfo = Class.forName("j3.b", false, loader);
+                Class<?> filterInfo = Class.forName(filterInfoName, false, loader);
                 Field noneField = filterInfo.getDeclaredField("O");
                 noneField.setAccessible(true);
                 FILTER_ID_NONE_VAL = noneField.getInt(null);
@@ -2962,6 +3147,9 @@ public class ModuleMain extends XposedModule {
                 hook(setEngine).intercept(chain -> {
                     Object res = chain.proceed();
                     try {
+                        if (chain.getArg(0) != null) {
+                            LAST_RENDER_ENGINE = chain.getArg(0);
+                        }
                         if (currentModuleId == ESSENTIAL_MODE && chain.getArg(0) != null) {
                             syncEssentialPreview(resolveEssentialStyle());
                         }
@@ -3003,6 +3191,7 @@ public class ModuleMain extends XposedModule {
                         String val = (String) chain.getArg(1);
                         boolean isLegendary = self != null
                                 && ("s2.A".equals(self.getClass().getName())
+                                        || "z2.C".equals(self.getClass().getName())
                                 || "pref_legendary_mode_key".equals(getKey.invoke(self, mode)));
                         if (isLegendary && val != null) {
                             byte style = "M9".equalsIgnoreCase(val) ? (byte) 1
@@ -3040,9 +3229,6 @@ public class ModuleMain extends XposedModule {
         if (halLutSlotEnabled()) {
             return false;
         }
-        if (!essentialPipelineEnabled() && !compatFallbackEnabled()) {
-            return false;
-        }
         if ((style == 1 || style == 2) && HalCapabilities.hasLegendHal()) {
             return false;
         }
@@ -3076,11 +3262,14 @@ public class ModuleMain extends XposedModule {
             }
             Object ref = field.get(controller);
             if (ref instanceof java.lang.ref.WeakReference<?> weak) {
-                return weak.get();
+                Object eng = weak.get();
+                if (eng != null) {
+                    return eng;
+                }
             }
         } catch (Throwable ignored) {
         }
-        return null;
+        return LAST_RENDER_ENGINE;
     }
 
     private void syncEssentialPreview(byte style) {
@@ -3093,6 +3282,12 @@ public class ModuleMain extends XposedModule {
         Object engine = getRenderEngine();
         if (engine == null || RENDERER_FILTER_ENUM == null
                 || ENGINE_SET_ATTR == null || ENGINE_SET_ENABLED == null) {
+            if (PREVIEW_LOGGED.add("sync:null")) {
+                log(Log.WARN, TAG, "syncEssentialPreview skipped: engine=" + (engine != null)
+                        + " enum=" + (RENDERER_FILTER_ENUM != null)
+                        + " setAttr=" + (ENGINE_SET_ATTR != null)
+                        + " setEnabled=" + (ENGINE_SET_ENABLED != null));
+            }
             return;
         }
         try {
@@ -4043,11 +4238,32 @@ public class ModuleMain extends XposedModule {
             return;
         }
         try {
-            Class<?> miCamera2 = Class.forName("n9.A0", false, loader);
-            Class<?> configMgr = Class.forName("n9.d0", false, loader);
-            Class<?> vendorTagHelper = Class.forName("la.F0", false, loader);
-            Class<?> vendorTags = Class.forName("la.B0", false, loader);
-            Class<?> vendorKey = Class.forName("la.E0", false, loader);
+            Class<?> miCamera2;
+            Class<?> configMgr;
+            Class<?> vendorTagHelper;
+            Class<?> vendorTags;
+            Class<?> vendorKey;
+            String applyRenderName = "K1";
+            String styleClsName = "Wu.g";
+            String getConfigMgrName = "J0";
+            String filterItemName = "j3.b";
+            try {
+                miCamera2 = Class.forName("n9.A0", false, loader);
+                configMgr = Class.forName("n9.d0", false, loader);
+                vendorTagHelper = Class.forName("la.F0", false, loader);
+                vendorTags = Class.forName("la.B0", false, loader);
+                vendorKey = Class.forName("la.E0", false, loader);
+            } catch (ClassNotFoundException e) {
+                miCamera2 = Class.forName("u9.r0", false, loader);
+                configMgr = Class.forName("u9.a0", false, loader);
+                vendorTagHelper = Class.forName("sa.s0", false, loader);
+                vendorTags = Class.forName("sa.o0", false, loader);
+                vendorKey = Class.forName("sa.r0", false, loader);
+                applyRenderName = "L1";
+                styleClsName = "cw.g";
+                getConfigMgrName = "L0";
+                filterItemName = "q3.b";
+            }
             Class<?> effectCtrl = Class.forName("com.xiaomi.camera.effect.EffectController",
                     false, loader);
 
@@ -4057,20 +4273,20 @@ public class ModuleMain extends XposedModule {
                     android.hardware.camera2.CaptureRequest.Builder.class, vendorKey, int.class);
             Method setTag = vendorTagHelper.getDeclaredMethod("f",
                     android.hardware.camera2.CaptureRequest.Builder.class, vendorKey, Object.class);
-            Method applyRender = miCamera2.getDeclaredMethod("K1",
+            Method applyRender = miCamera2.getDeclaredMethod(applyRenderName,
                     android.hardware.camera2.CaptureRequest.Builder.class);
             Method setCaptureFilter = configMgr.getDeclaredMethod("s", boolean.class);
             Method getEffectCtrl = effectCtrl.getDeclaredMethod("u");
             Method getPictureStyle = effectCtrl.getDeclaredMethod("c");
-            Field styleField = Class.forName("Wu.g", false, loader).getField("c");
-            Field softLightField = Class.forName("Wu.g", false, loader).getField("k");
+            Field styleField = Class.forName(styleClsName, false, loader).getField("c");
+            Field softLightField = Class.forName(styleClsName, false, loader).getField("k");
             Method getPreviewBuilder = miCamera2.getMethod("C");
             Class<?> cam2Module = Class.forName("com.android.camera.module.Camera2Module",
                     false, loader);
             Method getCameraManager = cam2Module.getMethod("getCameraManager");
-            Method getConfigMgr = getCameraManager.getReturnType().getMethod("J0");
+            Method getConfigMgr = getCameraManager.getReturnType().getMethod(getConfigMgrName);
             Method getFilterId = effectCtrl.getDeclaredMethod("n");
-            int filterNone = Class.forName("j3.b", false, loader).getField("O").getInt(null);
+            int filterNone = Class.forName(filterItemName, false, loader).getField("O").getInt(null);
 
             // Camera2Module.updateFilter() only sets captureSat.isFilterApplied when a LUT
             // filter is active, causing LEICA STD + Palette/Parameters (renderType=512) to
@@ -4228,13 +4444,17 @@ public class ModuleMain extends XposedModule {
         if (idx < 0) {
             return null;
         }
-        int nextAt = script.indexOf('@', idx + 1);
-        String clause = (nextAt >= 0 ? script.substring(idx, nextAt) : script.substring(idx))
-                .trim();
-        if (clause.contains("Algos=0;") || clause.endsWith("Algos=0")) {
+        String tail = script.substring(idx).trim();
+        int nextAt = tail.indexOf('@', 1);
+        String styleOnly = (nextAt >= 0 ? tail.substring(0, nextAt) : tail).trim();
+        String extra = nextAt >= 0 ? tail.substring(nextAt).trim() : "";
+        boolean hasMist = extra.startsWith("@BlackMistEffect")
+                || extra.startsWith("@WhiteMistEffect");
+        boolean algosZero = styleOnly.contains("Algos=0;") || styleOnly.endsWith("Algos=0");
+        if (algosZero && !hasMist) {
             return null;
         }
-        return clause;
+        return hasMist ? (styleOnly + extra) : styleOnly;
     }
 
     private void installDngExifHook() {
