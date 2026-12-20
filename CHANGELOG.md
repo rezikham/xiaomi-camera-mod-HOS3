@@ -9,7 +9,7 @@ All notable changes to HyperCameraMod. The module follows a simple scheme: stabl
 - **Xiaomi 15 & Camera `6.7.000480.0` support:**
   - Full film filter strip support (all 12 film stocks) and Leica Looks (**M3**, **M9**, **M10R** live preview & capture).
   - Leica Moment (**M3** & **M9** capture), Colour Styles, Mode Order, Palette/Parameters capture, Original Portrait tracking, and RAW (`.dng`) EXIF support.
-  - *Known issue on `6.7.000480.0`:* Leica Moment live viewfinder preview is still a work in progress (captures process normally, and Leica Looks provides live preview + capture).
+  - *Known issues on `6.7.000480.0`:* Leica Moment live viewfinder preview and Original colour style (Photo/Portrait `isSupportCvType` gate) are not yet supported on `6.7.000480.0` (Leica Moment captures process normally, and Leica Looks provides M3/M9/M10R live preview + capture).
 - **Palette & Parameters non-destructive re-edit & EXIF improvements:**
   - Embedded `ReEditDataBeanMsg` and XMP metadata by default so edited photos remain re-editable in Xiaomi Gallery/Editor without breaking Motion Photos.
   - Synced embedded EXIF thumbnails in-place and preserved Soft Light (`BlackMist` / `WhiteMist`) effects during capture processing.
