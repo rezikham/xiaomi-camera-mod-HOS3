@@ -17,3 +17,6 @@ Organized copies of all LUTs tracked in this repository. The originals remain in
   - `130_LeicaNatural.png`
 - **`portrait/`** — Portrait mode LUTs:
   - `original_portrait_lut.png`
+- **`gallery-editor/`** — Extracted from Xiaomi 14 Ultra (`aurora`) `MiMediaEditor` `2.10.40.7`:
+  - `filter_table/` — 127 runtime/cloud filter LUT PNGs pulled from `/data/user/0/com.miui.mediaeditor/files/filter_resource/filter_table/`
+  - `bundled/` — 38 bundled filter LUT PNGs extracted from `MiMediaEditor` APK `assets/filter/`
